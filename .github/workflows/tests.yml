@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
 
     steps:
       - uses: actions/checkout@v4
@@ -22,10 +22,29 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: pip install -e .[dev,web]
+        run: pip install -e .[dev]
 
       - name: Run tests
         run: pytest --cov=pretty_release_notes --cov-report=term-missing
+
+  test-lowest-versions:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install the lowest allowed version of each direct dependency
+        run: uv pip install --system --resolution lowest-direct -e .[dev]
+
+      - name: Run tests
+        run: pytest --no-cov
 
   action:
     name: GitHub Action

@@ -6,7 +6,6 @@ This is a multi-mode Python tool that rewrites GitHub's auto-generated release n
 
 1. **CLI Tool** - Traditional command-line workflow
 2. **Python Library** - Programmatic API for integration
-3. **Web Backend** - FastAPI service for web frontends or automation
 
 The default prompt works for any project. The `frappe` prompt preset is tuned for ERPNext and the Frappe Framework.
 
@@ -35,11 +34,7 @@ The default prompt works for any project. The `frappe` prompt preset is tuned fo
   - `tenacity` - retry logic for LLM calls
   - `python-dotenv` - legacy `.env` loading and migration support
   - `tomlkit` - in-place updates of the config file by `setup`
-  - `any-llm-sdk[all]` - provider-agnostic LLM access
-- **Optional Web Stack**:
-  - `fastapi` - REST API
-  - `uvicorn` - ASGI server
-  - `pydantic` - request/response models
+  - `any-llm-sdk[openai,anthropic]` - provider-agnostic LLM access; the `all` extra adds the packages for other providers
 - **External APIs**:
   - GitHub REST API - repositories, PRs, commits, reviews, releases
   - GitHub GraphQL API - issues closed by a PR
@@ -47,22 +42,22 @@ The default prompt works for any project. The `frappe` prompt preset is tuned fo
 
 ## Architecture
 
-The project follows a lightweight **Hexagonal Architecture** / **Ports and Adapters** approach. The core release-note generation logic is UI-agnostic and reusable across CLI, library, and web modes.
+The project follows a lightweight **Hexagonal Architecture** / **Ports and Adapters** approach. The core release-note generation logic is UI-agnostic and reusable across CLI and library modes.
 
 ### Architecture Layers
 
 ```
 ┌───────────────────────────────────────────────────────┐
 │                   Adapters (External)                 │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐             │
-│  │   CLI    │  │  Library │  │   Web    │             │
-│  │ Adapter  │  │   API    │  │   API    │             │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘             │
-└───────┼─────────────┼─────────────┼───────────────────┘
-        │             │             │
-┌───────┼─────────────┼─────────────┼───────────────────┐
-│       │          Core Domain      │                   │
-│  ┌────▼─────────────▼─────────────▼─────┐             │
+│  ┌──────────┐  ┌──────────┐                           │
+│  │   CLI    │  │  Library │                           │
+│  │ Adapter  │  │   API    │                           │
+│  └────┬─────┘  └────┬─────┘                           │
+└───────┼─────────────┼─────────────────────────────────┘
+        │             │
+┌───────┼─────────────┼─────────────────────────────────┐
+│       │          Core Domain                          │
+│  ┌────▼─────────────▼───────────────────┐             │
 │  │     ProgressReporter Interface       │             │
 │  │   (event-based progress reporting)   │             │
 │  └──────────────────────────────────────┘             │
@@ -102,10 +97,6 @@ pretty_release_notes/                 # Main package
 ├── adapters/
 │   ├── __init__.py
 │   └── cli_progress.py               # CLI ProgressReporter adapter
-├── web/
-│   ├── __init__.py
-│   ├── app.py                        # FastAPI app and background jobs
-│   └── server.py                     # Uvicorn runner
 └── models/
     ├── __init__.py
     ├── _utils.py                     # Conventional commit helpers
@@ -128,8 +119,7 @@ tests/                                # Pytest suite
 ├── test_openai_client.py
 ├── test_pull_request.py
 ├── test_release_notes.py
-├── test_setup_command.py
-└── test_web_api.py
+└── test_setup_command.py
 
 docs/adr/                             # Architecture Decision Records
 ├── 001-multi-mode-architecture.md
@@ -204,17 +194,6 @@ pyproject.toml                        # Packaging, dependencies, tool config
 - `with_progress_reporter()`: Attach custom progress reporting
 - `build()`: Construct a configured `ReleaseNotesClient`
 
-### Web Backend: `pretty_release_notes/web/`
-
-**`pretty_release_notes/web/app.py`** - FastAPI API:
-- `POST /generate`: Start a background generation job
-- `GET /jobs/{job_id}`: Poll job status, progress, result, or error
-- `GET /health`: Health check endpoint
-- `GenerateRequest` uses `llm_key` / `llm_model` as primary fields and still accepts `openai_key` / `openai_model`
-- Request payload also supports `exclude_types`, `exclude_labels`, `exclude_authors`, `no_database`, `no_read`, and `no_write`
-- `WebProgressReporter` stores structured progress events in memory
-- Job storage is in-process and in-memory; a persistent store such as Redis would be needed for production
-
 ### Entry Points
 
 **`pretty_release_notes/__init__.py`** - Public package API:
@@ -269,7 +248,7 @@ pyproject.toml                        # Packaging, dependencies, tool config
 
 Despite the legacy module name, this file is now a generic LLM adapter.
 
-- Uses `any_llm` / `any-llm-sdk[all]` rather than the `openai` SDK directly
+- Uses `any_llm` / `any-llm-sdk` rather than the `openai` SDK directly
 - Default model is `openai:o3`
 - Supports provider-qualified models such as `openai:gpt-5` or `anthropic:claude-sonnet-4-5`
 - Unqualified model names still default to OpenAI for backward compatibility
@@ -544,61 +523,6 @@ When grouping is enabled, output is serialized in a consistent order:
 
 Only sections with matching content are emitted.
 
-### Web API Usage
-
-Install the web dependencies:
-
-```bash
-pip install -e .[web]
-```
-
-Start the server:
-
-```bash
-python -m uvicorn pretty_release_notes.web.app:app --host 0.0.0.0 --port 8000
-
-# Or use the wrapper module
-python -m pretty_release_notes.web.server
-```
-
-Create a generation job:
-
-```bash
-curl -X POST http://localhost:8000/generate \
-  -H "Content-Type: application/json" \
-  -d '{
-    "owner": "frappe",
-    "repo": "erpnext",
-    "tag": "v15.38.4",
-    "previous_tag_name": "v15.38.0",
-    "github_token": "ghp_xxx",
-    "llm_key": "sk-xxx",
-    "llm_model": "openai:o3",
-    "exclude_types": ["chore", "ci", "refactor"],
-    "exclude_labels": ["skip-release-notes"],
-    "exclude_authors": ["dependabot[bot]"],
-    "no_read": false,
-    "no_write": false
-  }'
-```
-
-Notes:
-- `openai_key` and `openai_model` are still accepted as request aliases
-- `no_database` skips both cache reads and writes
-- The API serves interactive docs at `http://localhost:8000/docs`
-
-Check job status:
-
-```bash
-curl http://localhost:8000/jobs/{job_id}
-```
-
-Health check:
-
-```bash
-curl http://localhost:8000/health
-```
-
 ## Development Tools
 
 ### Package Installation
@@ -606,9 +530,6 @@ curl http://localhost:8000/health
 ```bash
 # Install core package
 pip install -e .
-
-# Install web extras
-pip install -e .[web]
 
 # Install dev tools
 pip install -e .[dev]
@@ -672,15 +593,15 @@ pytest
 pytest --cov=pretty_release_notes --cov-report=html --cov-report=term-missing
 
 # Run a specific test file
-pytest tests/test_web_api.py
+pytest tests/test_core.py
 ```
 
-The test suite covers configuration loaders, core abstractions, builder/API behavior, setup migration, release note serialization, revert/backport logic, web endpoints, threading, and the LLM adapter.
+The test suite covers configuration loaders, core abstractions, builder/API behavior, setup migration, release note serialization, revert/backport logic, threading, and the LLM adapter.
 
 ## Notable Design Patterns
 
 ### 1. Hexagonal Architecture
-Core generation logic is kept separate from CLI, library, and web adapters.
+Core generation logic is kept separate from CLI and library adapters.
 
 ### 2. Event-Based Progress Reporting
 `ProgressReporter` implementations receive `ProgressEvent` objects from the generator, allowing different frontends to display progress differently.
@@ -701,7 +622,7 @@ The `Change` protocol lets `PullRequest` and `Commit` participate in the same su
 Summaries are cached by `get_summary_key()`, allowing direct backports to reuse the original PR summary.
 
 ### 8. Provider-Agnostic LLM Integration
-The code uses `any_llm` with provider-qualified model names while preserving OpenAI-oriented backward compatibility in config and request fields.
+The code uses `any_llm` with provider-qualified model names while preserving OpenAI-oriented backward compatibility in config.
 
 ### 9. Conventional Commit and Breaking-Change Grouping
 Commit/PR titles are parsed for conventional commit types and `!` breaking-change markers, which drive filtering and grouped output.
@@ -740,7 +661,7 @@ Most configuration and model objects are dataclasses, which keeps construction, 
 
 This codebase combines:
 - A reusable release-note generation core
-- Multiple delivery modes (CLI, library, web)
+- Multiple delivery modes (CLI, library)
 - Typed config with backward-compatible migration paths
 - Provider-agnostic LLM integration
 - Cache-backed summarization

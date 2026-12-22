@@ -31,7 +31,6 @@ pytest
 Run specific test files:
 
 ```bash
-pytest tests/test_web_api.py      # Web API tests
 pytest tests/test_core.py          # Core configuration tests
 pytest tests/test_embedding.py     # Threads and custom caches
 ```
