@@ -229,13 +229,37 @@ def test_output_that_cannot_be_written(credentials, github, llm, tmp_path):
 def test_flags_win_over_config_file_only_if_given(default_config_path, github, llm, toml, args, expected):
 	default_config_path.write_text(toml + CONFIG)
 
-	with patch("pretty_release_notes.main.ReleaseNotesGenerator", wraps=ReleaseNotesGenerator) as generator:
+	generators = []
+
+	def create_generator(*args, **kwargs) -> ReleaseNotesGenerator:
+		generators.append(ReleaseNotesGenerator(*args, **kwargs))
+		return generators[-1]
+
+	with patch("pretty_release_notes.main.ReleaseNotesGenerator", create_generator):
 		_generate("repo", "v1.0.0", "--model", "anthropic:some-model", *args)
 
-	config = generator.call_args.args[0]
-	flags = (config.force_use_commits, config.grouping.group_by_type, config.grouping.group_by_area)
+	[generator] = generators
+	flags = (generator.force_use_commits, generator.grouping.group_by_type, generator.grouping.group_by_area)
 	assert flags == expected
-	assert config.llm.model == "anthropic:some-model"
+	assert generator.llm_model == "anthropic:some-model"
+
+
+def test_prompt_options_win_over_config_file(default_config_path, github, llm, tmp_path):
+	configured_path = tmp_path / "configured.txt"
+	configured_path.write_text("Configured prompt")
+	other_path = tmp_path / "other.txt"
+	other_path.write_text("Other prompt")
+	default_config_path.write_text(f'prompt_path = "{configured_path}"\n{CONFIG}')
+
+	def get_prompt(*args: str) -> str:
+		result = _generate("repo", "v1.0.0", "--yes", *args)
+		assert result.exit_code == 0, result.output
+		prompt: str = llm.prompts[-1]
+		return prompt
+
+	assert get_prompt().startswith("Configured prompt")
+	assert "DocType" in get_prompt("--prompt-preset", "frappe")
+	assert get_prompt("--prompt-preset", "frappe", "--prompt-path", str(other_path)).startswith("Other prompt")
 
 
 def test_preview_prints_only_the_summary(credentials, github, llm):

@@ -187,6 +187,7 @@ def test_generator_handles_release_without_body(tmp_path):
 	progress = CollectingProgressReporter()
 	generator.progress = progress
 	generator.github = MagicMock()
+	generator.github.get_file.return_value = None
 	generator.github.get_release.return_value = {"body": None}
 	generator.github.generate_release_notes.return_value = {"body": "## What's Changed\n"}
 

@@ -17,6 +17,7 @@ from .core.interfaces import (
 	ProgressEvent,
 	ProgressReporter,
 )
+from .core.repository_config import RepositoryConfigError
 from .database import SummaryCache
 from .generator import IncompleteReleaseNotesError
 from .models import Repository
@@ -29,6 +30,7 @@ __all__ = [
 	"ReleaseNotesClient",
 	# Errors
 	"IncompleteReleaseNotesError",
+	"RepositoryConfigError",
 	# Configuration
 	"ReleaseNotesConfig",
 	"GitHubConfig",

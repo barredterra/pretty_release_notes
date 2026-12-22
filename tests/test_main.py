@@ -97,23 +97,6 @@ class TestMainCLI:
 		assert config.database.read_enabled is True
 		assert config.database.write_enabled is False
 
-	def test_generate_prompt_options_override_config_file(self, tmp_path):
-		configured_path = tmp_path / "configured.txt"
-		configured_path.write_text("configured prompt")
-		other_path = tmp_path / "other.txt"
-		other_path.write_text("other prompt")
-
-		def get_prompt(*args: str) -> str:
-			config = self._config()
-			config.prompt_path = configured_path
-			result = self._run_generate_with_config(config, list(args))
-			assert result.exit_code == 0, result.output
-			return config.get_prompt()
-
-		assert get_prompt() == "configured prompt"
-		assert "DocType" in get_prompt("--prompt-preset", "frappe")
-		assert get_prompt("--prompt-preset", "frappe", "--prompt-path", str(other_path)) == "other prompt"
-
 	def test_generate_rejects_unknown_prompt_preset(self):
 		result = self._run_generate_with_config(self._config(), ["--prompt-preset", "django"])
 

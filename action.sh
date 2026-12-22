@@ -14,7 +14,5 @@ fi
 options=(--yes --no-database)
 if [ -n "$PREVIOUS_TAG" ]; then options+=(--previous-tag "$PREVIOUS_TAG"); fi
 if [ -n "$MODEL" ]; then options+=(--model "$MODEL"); fi
-if [ -n "$PROMPT_PRESET" ]; then options+=(--prompt-preset "$PROMPT_PRESET"); fi
-if [ -n "$CONFIG_PATH" ]; then options+=(--config-path "$CONFIG_PATH"); fi
 
 "$RUNNER_TEMP/pretty-release-notes/bin/pretty-release-notes" generate "${options[@]}" -- "$REPOSITORY" "$TAG"

@@ -16,10 +16,6 @@ inputs:
     description: "Tag to compare with. Default: GitHub selects it"
   model:
     description: "LLM as provider:model, for example openai:gpt-4.1"
-  prompt-preset:
-    description: "Built-in prompt: default or frappe"
-  config-path:
-    description: Path to a config.toml, relative to the workspace
   all-providers:
     description: Set to true to use an LLM provider other than OpenAI and Anthropic
     default: "false"
@@ -57,6 +53,4 @@ runs:
         TAG: ${{ inputs.tag || github.event.release.tag_name }}
         PREVIOUS_TAG: ${{ inputs.previous-tag }}
         MODEL: ${{ inputs.model }}
-        PROMPT_PRESET: ${{ inputs.prompt-preset }}
-        CONFIG_PATH: ${{ inputs.config-path }}
       run: bash "$GITHUB_ACTION_PATH/action.sh"

@@ -43,6 +43,7 @@ Set `HOME` to a temporary directory when you run the real CLI. Otherwise, it use
 - CI runs mypy through pre-commit, in an environment without the dependencies of the project, except for `types-requests`. There, the types from all other packages are `Any`. The code must pass both this check and a local `mypy .`.
 - `action.yml` must work from a checkout without git tags: GitHub downloads actions without git metadata, but the package version comes from tags. So the action sets a fake version for `setuptools-scm`.
 - The action installs from `uv.lock`. Update the lock file when you change dependencies.
+- The action has no inputs for the format. Users set it in the repository file.
 - The action passes inputs as environment variables to `action.sh`. Never insert `${{ inputs... }}` into a script.
 
 ### Compatibility
@@ -50,18 +51,20 @@ Set `HOME` to a temporary directory when you run the real CLI. Otherwise, it use
 - Installed crontabs call `pretty-release-notes poll`, with or without `--config-path`. Keep this command line.
 - Keep the old names `OpenAIConfig`, `with_openai()`, `openai=` and the `[openai]` section. A model without a provider means OpenAI.
 - `DictConfigLoader` and `EnvConfigLoader` are deprecated. Do not use them in new code.
-- A new option belongs in `ReleaseNotesConfig`, `TomlConfigLoader`, `ReleaseNotesBuilder` and `config.toml.example`.
+- A new option belongs in `ReleaseNotesConfig`, `TomlConfigLoader`, `ReleaseNotesBuilder` and `config.toml.example`. If it changes only the format of the release notes, also allow it in `core/repository_config.py`.
 
-### Secrets
+### Security
 
 - Never print the GitHub token or the LLM API key. For this reason, tracebacks of the CLI do not show local variables, `setup` does not show current secrets or comments, and the config rejects tokens with line breaks.
+- The file `.github/pretty-release-notes.toml` in the target repository is untrusted input. Never allow a setting there that reads local files, or changes the credentials, the model, the cache or a URL. Reject unknown settings and wrong types. Stop on each error, except if the file does not exist.
 
 ## Decisions
 
 - **No incomplete release notes without consent.** If any summary fails, `generate()` finishes and caches the others, then raises `IncompleteReleaseNotesError` with the partial notes. `poll` leaves the release unprocessed and retries it in the next cycle.
 - **Only temporary LLM errors are retried.** A wrong API key or an exhausted quota fails at once. Empty responses are retried, because one of them makes the release notes incomplete.
 - **The cache key is the PR number or the commit SHA.** A direct backport uses the number of the original PR, so both get the same summary. The prompt and the model are not part of the key. The latest entry wins.
-- **Precedence:** command line, then `GH_TOKEN` and `LLM_API_KEY`, then the config file, then defaults. A flag overrides the file only if it is given, so flags like `--group-by-type` default to `None`.
+- **Maintainers define the format.** Their repository file wins over the config of the person who runs the tool. The generator merges it into a copy of the config, because `poll` and the library use one config for many repositories.
+- **Precedence:** command line, then the repository file (format only), then `GH_TOKEN` and `LLM_API_KEY`, then the config file, then defaults. A flag overrides the file only if it is given, so flags like `--group-by-type` default to `None`.
 - **Filters have defaults.** `None` keeps the default, and an empty set disables the filter.
 - **Area headings are per repository**, because scopes and labels mean different things in each repository. Only `frappe/erpnext` has defaults.
 - **`setup` updates the config file in place** with `tomlkit`. It keeps comments and settings that it does not ask for.

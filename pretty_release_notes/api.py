@@ -58,6 +58,7 @@ class ReleaseNotesClient:
 
 		Raises:
 			IncompleteReleaseNotesError: If the summary of any change failed
+			RepositoryConfigError: If the config file in the repository is not valid
 		"""
 		generator = ReleaseNotesGenerator(self.config, self.progress_reporter, self.cache)
 		generator.initialize_repository(owner, repo)
