@@ -18,7 +18,6 @@ from any_llm.exceptions import (
 	MissingApiKeyError,
 	ProviderError,
 	RateLimitError,
-	UnsupportedProviderError,
 )
 
 from pretty_release_notes.openai_client import format_model_name, get_chat_response
@@ -254,7 +253,7 @@ class TestRetries:
 		assert not _was_retried()
 
 	def test_unknown_provider_is_not_retried(self):
-		with pytest.raises(UnsupportedProviderError):
+		with pytest.raises(ValueError, match="unknown"):
 			_get_response("unknown:some-model")
 
 		assert not _was_retried()

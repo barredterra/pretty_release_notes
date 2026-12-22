@@ -12,16 +12,16 @@ prompt_preset = "default"
 # force_use_commits = false
 
 [github]
-# GitHub personal access token (required)
+# GitHub personal access token (required). The environment variable GH_TOKEN wins over it.
 # Create one at: https://github.com/settings/tokens
 token = ""
 
 # Default repository owner (optional)
-# If not set, must be specified via --owner flag
+# If not set, use "owner/repo" or the --owner flag on the command line
 owner = "frappe"
 
 [llm]
-# LLM provider API key (required)
+# LLM provider API key (required). The environment variable LLM_API_KEY wins over it.
 # Use the API key for the provider referenced by `model`.
 # Legacy [openai] is still accepted for backward compatibility.
 api_key = ""
@@ -49,6 +49,8 @@ name = "stored_lines"
 enabled = true
 
 [filters]
+# These are the defaults. An empty list disables a filter.
+
 # PR/commit types to exclude from release notes
 exclude_change_types = ["chore", "refactor", "ci", "style", "test"]
 

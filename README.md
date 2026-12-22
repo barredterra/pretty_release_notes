@@ -11,7 +11,7 @@ To this:
 ## Features
 
 - **AI-Powered Summaries** - Converts technical PR titles into clear, user-friendly sentences
-- **Smart Filtering** - Automatically excludes non-user-facing changes (chore, ci, refactor, test, style)
+- **Smart Filtering** - Automatically excludes non-user-facing changes (chore, ci, refactor, test, style). You can change or disable the [filters](#filters)
 - **Revert Detection** - Automatically filters out PRs that were reverted within the same release
 - **Backport Intelligence** - Reuses summaries from original PRs for backports, maintaining consistency
 - **Author & Reviewer Attribution** - Credits human contributors while excluding bots
@@ -82,6 +82,22 @@ The configuration file uses TOML format with sections for GitHub credentials, LL
 
 You can override the config location using the `--config-path` flag.
 
+### Environment Variables
+
+`GH_TOKEN` and `LLM_API_KEY` win over the tokens in the config file. If both are set, you do not need a config file. A file that you select with `--config-path` must exist.
+
+### Filters
+
+These changes and authors are excluded by default:
+
+| Setting in `[filters]` | Default |
+| --- | --- |
+| `exclude_change_types` | `chore`, `refactor`, `ci`, `style`, `test` |
+| `exclude_change_labels` | `skip-release-notes` |
+| `exclude_authors` | `mergify[bot]`, `copilot-pull-request-reviewer[bot]`, `coderabbitai[bot]`, `dependabot[bot]`, `cursor[bot]` |
+
+A setting in `config.toml` replaces its default. An empty list disables the filter, for example `exclude_change_types = []`.
+
 ### Prompt
 
 The prompt tells the LLM how to write the sentences. Two [prompts](https://github.com/barredterra/pretty_release_notes/tree/main/pretty_release_notes/prompts) are included:
@@ -111,7 +127,8 @@ pretty-release-notes --help
 
 # Generate release notes
 pretty-release-notes generate erpnext v15.38.4  # using owner from config.toml
-pretty-release-notes generate --owner alyf-de banking v0.0.1
+pretty-release-notes generate alyf-de/banking v0.0.1
+pretty-release-notes generate --owner alyf-de banking v0.0.1  # same as above
 
 # Use a custom config file
 pretty-release-notes generate --config-path /path/to/config.toml erpnext v15.38.4
@@ -124,6 +141,12 @@ pretty-release-notes generate erpnext v15.38.4 --prompt-preset frappe
 
 # Override reasoning effort for a single run
 pretty-release-notes generate erpnext v15.38.4 --reasoning-effort high
+
+# Override the model for a single run
+pretty-release-notes generate erpnext v15.38.4 --model anthropic:claude-sonnet-4-5
+
+# Override settings from config.toml for a single run
+pretty-release-notes generate erpnext v15.38.4 --no-group-by-type --force-use-commits
 ```
 
 Example output:
@@ -147,6 +170,24 @@ Example output:
 
 If the LLM fails for a change or returns an empty response, the release notes are incomplete. `generate` then shows the partial notes and the failed changes, and asks if you want to publish anyway. With `--yes`, it does not publish and exits with code 1. If you run the command again, finished summaries come from the cache. `generate` also exits with code 1 if GitHub rejects the update.
 
+#### Scripts and CI
+
+In scripts, set the secrets as [environment variables](#environment-variables) and use `--yes` or `--output`, so that `generate` does not ask:
+
+```bash
+export GH_TOKEN=... LLM_API_KEY=...
+
+# Publish the release notes on GitHub
+pretty-release-notes generate frappe/erpnext v15.38.4 --yes --no-database
+
+# Write the release notes to a file. Do not publish them
+pretty-release-notes generate frappe/erpnext v15.38.4 --output notes.md
+```
+
+Use both options to publish the release notes and write them to a file. If a summary failed, the file contains the partial notes, nothing is published, and the exit code is 1.
+
+If the configuration is not valid or a GitHub request fails, the command prints one line to stderr and exits with code 1.
+
 ### Library Usage
 
 You can also use `pretty_release_notes` as a Python library in your own projects:
@@ -167,7 +208,7 @@ client = (
     .with_filters(
         exclude_types={"chore", "ci", "refactor"},
         exclude_labels={"skip-release-notes"},
-    )
+    )  # Optional: a filter that is not set keeps its default, an empty set disables it
     .with_prompt_preset("frappe")  # Optional: the default prompt works for any project
     .build()
 )
@@ -265,7 +306,7 @@ You can also run a single poll cycle manually:
 pretty-release-notes poll
 ```
 
-The poll command uses the same config, database, and filters as `generate`. Processed releases are tracked in `~/.pretty-release-notes/processed_releases.json`.
+The poll command uses the same config, database, and filters as `generate`. It always needs a config file for the `[poll]` section. Cron does not know the environment variables of your shell, so put the tokens into the config file too. Processed releases are tracked in `~/.pretty-release-notes/processed_releases.json`.
 
 If the summary of any change fails, `poll` does not publish the release notes. The next cycle tries the release again. Finished summaries come from the cache.
 
@@ -310,7 +351,7 @@ The release is available on [GitHub release](https://github.com/frappe/erpnext/r
 To label the PRs of one release manually:
 
 ```bash
-pretty-release-notes label erpnext v16.54.0 --owner frappe --label released
+pretty-release-notes label frappe/erpnext v16.54.0 --label released
 ```
 
 ## Authors and Reviewers

@@ -44,11 +44,15 @@ def normalize_reasoning_effort(reasoning_effort: str | None) -> ReasoningEffort 
 
 
 def _get_model_info(model: str) -> tuple[str, str, bool]:
-	from any_llm import AnyLLM  # slow import, only needed when an LLM is used
+	# Slow import, only needed when an LLM is used
+	from any_llm import AnyLLM
+	from any_llm.exceptions import UnsupportedProviderError
 
 	model = model.strip()
 	try:
 		provider, provider_model = AnyLLM.split_model_provider(model)
+	except UnsupportedProviderError as e:
+		raise ValueError(str(e)) from e
 	except ValueError:
 		if ":" in model or "/" in model:
 			raise
