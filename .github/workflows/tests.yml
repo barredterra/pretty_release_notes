@@ -72,8 +72,6 @@ jobs:
           TAG: no-such-release
           PREVIOUS_TAG: ""
           MODEL: ""
-          PROMPT_PRESET: ""
-          CONFIG_PATH: ""
         run: |
           test "$OUTCOME" = "failure"
           bash action.sh > output.txt 2>&1 || true

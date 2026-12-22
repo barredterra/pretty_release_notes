@@ -18,13 +18,17 @@ runner = CliRunner()
 
 
 class FakeGitHub:
-	"""Fake GitHubClient with one release that contains the given PRs."""
+	"""Fake GitHubClient with one release that contains the given PRs.
+
+	`config_files` has the content of the config file for each repository ("owner/repo") that has one.
+	"""
 
 	def __init__(self, titles: dict[int, str], bodies: dict[int, str] | None = None):
 		self.titles = titles
 		self.bodies = bodies or {}
 		self.published: list[str] = []
 		self.rejects_update = False
+		self.config_files: dict[str, bytes] = {}
 
 	def list_releases(self, owner: str, repo: str) -> list[dict]:
 		return [{"tag_name": "v1.0.0"}]
@@ -36,6 +40,10 @@ class FakeGitHub:
 			url=f"https://api.github.com/repos/{owner}/{name}",
 			html_url=f"https://github.com/{owner}/{name}",
 		)
+
+	def get_file(self, repository: Repository, path: str) -> bytes | None:
+		assert path == ".github/pretty-release-notes.toml"
+		return self.config_files.get(f"{repository.owner}/{repository.name}")
 
 	def get_release(self, repository: Repository, tag: str) -> dict:
 		return {"id": 1, "body": ""}
@@ -92,10 +100,12 @@ class FakeLLM:
 	def __init__(self):
 		self.answers: dict[str, str | Exception] = {}
 		self.asked: list[str] = []
+		self.prompts: list[str] = []
 
 	def __call__(self, content: str, **kwargs) -> str:
 		title = content.split("PR Title: ")[1].splitlines()[0]
 		self.asked.append(title)
+		self.prompts.append(content)
 		answer = self.answers.get(title, f"Summary of {title}")
 		if isinstance(answer, Exception):
 			raise answer

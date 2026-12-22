@@ -15,7 +15,7 @@ SCRIPT = Path(__file__).parent.parent / "action.sh"
 
 # action.yml always sets all variables. An input that the user does not set is empty.
 REQUIRED = {"LLM_API_KEY": "llm-key", "GH_TOKEN": "gh-token", "REPOSITORY": "owner/repo", "TAG": "v1.0.0"}
-OPTIONAL = {"PREVIOUS_TAG": "", "MODEL": "", "PROMPT_PRESET": "", "CONFIG_PATH": ""}
+OPTIONAL = {"PREVIOUS_TAG": "", "MODEL": ""}
 
 
 @pytest.fixture
@@ -39,18 +39,11 @@ def test_empty_inputs_are_not_passed(run_action):
 	assert result.stdout.splitlines() == ["generate", "--yes", "--no-database", "--", "owner/repo", "v1.0.0"]
 
 
-def test_cli_accepts_the_arguments_for_all_inputs(run_action, tmp_path, monkeypatch):
-	config_path = tmp_path / "my config.toml"
-	config_path.write_text("[filters]\nexclude_change_types = []\n")
-	result = run_action(
-		PREVIOUS_TAG="v0.9.0",
-		MODEL="anthropic:some-model",
-		PROMPT_PRESET="frappe",
-		CONFIG_PATH=str(config_path),
-	)
+def test_cli_accepts_the_arguments_for_all_inputs(run_action, monkeypatch):
+	result = run_action(PREVIOUS_TAG="v0.9.0", MODEL="anthropic:some-model")
 	monkeypatch.setenv("GH_TOKEN", "gh-token")
 	monkeypatch.setenv("LLM_API_KEY", "llm-key")
-	github = FakeGitHub({1: "chore: first"})
+	github = FakeGitHub({1: "fix: first"})
 
 	with (
 		patch("pretty_release_notes.generator.GitHubClient", return_value=github),
@@ -63,7 +56,6 @@ def test_cli_accepts_the_arguments_for_all_inputs(run_action, tmp_path, monkeypa
 	assert "Some summary" in github.published[0]
 	assert generate_notes.call_args.args[1:] == ("v1.0.0", "v0.9.0")
 	assert llm.call_args.kwargs["model"] == "anthropic:some-model"
-	assert "DocType" in llm.call_args.kwargs["content"]
 
 
 @pytest.mark.parametrize(("name", "message"), [("TAG", "No release tag"), ("LLM_API_KEY", "'llm-api-key' is empty")])

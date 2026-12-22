@@ -3,7 +3,7 @@
 
 import time
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from requests import RequestException
@@ -11,6 +11,7 @@ from requests import RequestException
 from .adapters.cli_progress import CLIProgressReporter
 from .core.config import PromptPreset, ReleaseNotesConfig
 from .core.config_loader import TomlConfigLoader
+from .core.repository_config import RepositoryConfigError
 from .generator import IncompleteReleaseNotesError, ReleaseNotesGenerator
 from .github_client import GitHubClient
 from .labeler import label_release
@@ -59,18 +60,11 @@ def _get_owner_and_name(repo: str, owner: str | None, default_owner: str | None)
 
 def _load_config(
 	config_path: Path | None,
-	prompt_path: Path | None,
-	prompt_preset: PromptPreset | None,
 	model: str | None,
 	reasoning_effort: str | None,
 ) -> ReleaseNotesConfig:
-	"""Load the config and override the prompt and LLM settings with the command line."""
+	"""Load the config and override the LLM settings with the command line."""
 	config = TomlConfigLoader(config_path).load()
-	if prompt_preset:
-		config.prompt_preset = prompt_preset
-		config.prompt_path = None  # a path from the config file must not win over the command line
-	if prompt_path:
-		config.prompt_path = prompt_path
 	if model:
 		config.llm.model = model
 	if reasoning_effort is not None:
@@ -78,6 +72,14 @@ def _load_config(
 
 	format_model_name(config.llm.model)  # reject an unknown provider now, not after all downloads
 	return config
+
+
+def _get_prompt_overrides(prompt_path: Path | None, prompt_preset: PromptPreset | None) -> dict[str, Any]:
+	if prompt_path:
+		return {"prompt": prompt_path.read_text()}
+	if prompt_preset:
+		return {"prompt_preset": prompt_preset}
+	return {}
 
 
 @app.callback()
@@ -126,12 +128,14 @@ def generate(
 	Use --config-path to specify a different location.
 	The environment variables GH_TOKEN and LLM_API_KEY win over the file.
 	If both are set, no config file is necessary.
+	The repository can define the format in .github/pretty-release-notes.toml.
+	That file wins over your config file, and the command line wins over both.
 	"""
 	start_time = time.time()
 
 	cli = CLI()
 	with exit_on_error(*CONFIG_ERRORS):
-		config = _load_config(config_path, prompt_path, prompt_preset, model, reasoning_effort)
+		config = _load_config(config_path, model, reasoning_effort)
 
 		# Override with CLI arguments
 		repo_owner, repo_name = _get_owner_and_name(repo, owner, config.github.owner)
@@ -141,21 +145,19 @@ def generate(
 			config.database.read_enabled = False
 		if no_db_write:
 			config.database.write_enabled = False
-		if force_use_commits is not None:
-			config.force_use_commits = force_use_commits
-		if group_by_type is not None:
-			config.grouping.group_by_type = group_by_type
-		if group_by_type:
-			# Areas win over types, but a setting from the config file must not win over the command line
-			config.grouping.group_by_area = False
-		if group_by_area is not None:
-			config.grouping.group_by_area = group_by_area
 
-		generator = ReleaseNotesGenerator(config, CLIProgressReporter(cli))
+		# These also win over the config file in the repository, so the generator applies them later
+		format_overrides = _get_prompt_overrides(prompt_path, prompt_preset)
+		if force_use_commits is not None:
+			format_overrides["force_use_commits"] = force_use_commits
+		grouping_flags = {"group_by_type": group_by_type, "group_by_area": group_by_area}
+		format_overrides["grouping"] = {key: value for key, value in grouping_flags.items() if value is not None}
+
+		generator = ReleaseNotesGenerator(config, CLIProgressReporter(cli), format_overrides=format_overrides)
 
 	release = f"{repo_owner}/{repo_name} {tag}"
 	incomplete_error: IncompleteReleaseNotesError | None = None
-	with exit_on_error(RequestException, context=release):
+	with exit_on_error(RequestException, RepositoryConfigError, context=release):
 		generator.initialize_repository(repo_owner, repo_name)
 		try:
 			notes = generator.generate(tag, previous_tag_name=previous_tag)
@@ -205,11 +207,11 @@ def preview(
 	Does not use the cache or the filters, and does not change anything on GitHub.
 	"""
 	with exit_on_error(*CONFIG_ERRORS):
-		config = _load_config(config_path, prompt_path, prompt_preset, model, reasoning_effort)
+		config = _load_config(config_path, model, reasoning_effort)
 		repo_owner, repo_name = _get_owner_and_name(repo, owner, config.github.owner)
-		generator = ReleaseNotesGenerator(config)
+		generator = ReleaseNotesGenerator(config, format_overrides=_get_prompt_overrides(prompt_path, prompt_preset))
 
-	with exit_on_error(RequestException, context=f"{repo_owner}/{repo_name}#{pr_number}"):
+	with exit_on_error(RequestException, RepositoryConfigError, context=f"{repo_owner}/{repo_name}#{pr_number}"):
 		generator.initialize_repository(repo_owner, repo_name)
 		line = generator.summarize_pr(pr_number)
 

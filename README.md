@@ -17,6 +17,7 @@ To this:
 - **Author & Reviewer Attribution** - Credits human contributors while excluding bots
 - **Intelligent Caching** - Stores generated summaries to avoid redundant API calls and reduce costs
 - **Grouped Release Notes** - Optional grouping by conventional commit type (Features, Bug Fixes, Performance, etc.) or by area (Accounts, Stock, etc.)
+- **Format Defined by Maintainers** - Each repository can contain its own prompt, filters and headings. See [Let the Repository Define the Format](#let-the-repository-define-the-format)
 - **Multi-Mode Architecture** - Use as CLI tool or Python library
 - **Rich Context** - Incorporates PR descriptions, linked issues, and code diffs for accurate summaries
 - **Interactive Setup** - Guided configuration with validation and migration from legacy formats
@@ -117,6 +118,46 @@ To use your own prompt, set `prompt_path` in `config.toml` or use `--prompt-path
 
 Cached summaries do not change when you change the prompt. Use `--no-db-read` to write them again. To try a prompt first, see [Tune a Prompt](#tune-a-prompt).
 
+### Let the Repository Define the Format
+
+Maintainers can define the format of the release notes in their own repository. Create `.github/pretty-release-notes.toml` on the default branch, for example:
+
+```toml
+prompt = """
+You write release notes for the users of a web shop.
+Summarize this change in one sentence. Do not mention code.
+"""
+force_use_commits = false
+
+[filters]
+exclude_change_types = ["chore", "ci", "refactor", "test"]
+exclude_change_labels = ["skip-release-notes"]
+exclude_authors = ["dependabot[bot]"]
+
+[grouping]
+group_by_area = true
+area_headings = { cart = "Shopping Cart", checkout = "Checkout", payment = "Checkout" }
+general_heading = "General"
+breaking_changes_heading = "Breaking Changes"
+type_headings = { feat = "New", fix = "Fixed" }
+other_heading = "Other Changes"
+```
+
+All settings are optional. To use a built-in [prompt](#prompt), set `prompt_preset = "frappe"` instead of `prompt`. The names are the same as in `config.toml`, except `area_headings`. It sets the [areas](#grouping-by-area) of this repository, so it does not need the repository name.
+
+`generate`, `preview`, `poll`, the GitHub Action and the library use this file. The first of these that has a setting wins:
+
+1. The command line
+2. The file in the repository
+3. The `config.toml` or the library configuration of the person who runs the tool
+4. The defaults
+
+The person who runs the tool controls everything else, such as the model, the API keys and the cache. If the file contains other settings, is not valid, is larger than 20 KB or cannot be read, the command stops and does not publish anything.
+
+The tool always reads the file from the default branch, also for old releases. So you can change the format and then generate the notes of an old release again. [Cached summaries](#prompt) do not change with the prompt.
+
+To tune a prompt before you put it into the file, use [`preview --prompt-path`](#tune-a-prompt).
+
 ## Usage
 
 ### GitHub Action
@@ -154,20 +195,9 @@ The action runs on Linux and macOS runners. Use an exact version, because there 
 | `tag` | Tag of the release. Default: the release that started the workflow |
 | `previous-tag` | Tag to compare with. Default: GitHub selects it |
 | `model` | For example `openai:gpt-4.1` |
-| `prompt-preset` | `default` or `frappe`. See [Prompt](#prompt) |
-| `config-path` | Path to a [config file](#configuration-format) in your repository. Do not put secrets into this file |
 | `all-providers` | Set to `true` to use an LLM provider other than OpenAI and Anthropic. The installation then takes longer |
 
-To use a config file, check out your repository first. A `prompt_path` in the config file is relative to the root of your repository:
-
-```yaml
-    steps:
-      - uses: actions/checkout@v4
-      - uses: barredterra/pretty_release_notes@v3.0.0
-        with:
-          llm-api-key: ${{ secrets.LLM_API_KEY }}
-          config-path: .github/release-notes.toml
-```
+To set the prompt, the filters and the headings, add a [`.github/pretty-release-notes.toml`](#let-the-repository-define-the-format) file to the repository that contains the release. You do not need to check out the repository.
 
 If a summary fails or GitHub rejects the update, the step fails. Run the job again to retry.
 
@@ -336,6 +366,8 @@ except IncompleteReleaseNotesError as e:
 
 Use `.with_prompt("...")` to pass your own prompt as text, for example from a database, or `.with_prompt_file(path)` to read it from a file. Text wins over a file, and a file wins over a preset.
 
+If the repository [defines the format](#let-the-repository-define-the-format), its settings win over those of the builder. If its file is not valid, `generate_release_notes` raises `RepositoryConfigError`, a `ValueError`.
+
 For more examples, see [`examples/library_usage.py`](https://github.com/barredterra/pretty_release_notes/blob/main/examples/library_usage.py).
 
 #### Use in an App
@@ -400,9 +432,9 @@ You can also run a single poll cycle manually:
 pretty-release-notes poll
 ```
 
-The poll command uses the same config, database, and filters as `generate`. It always needs a config file for the `[poll]` section. Cron does not know the environment variables of your shell, so put the tokens into the config file too. Processed releases are tracked in `~/.pretty-release-notes/processed_releases.json`.
+The poll command uses the same config, database, and filters as `generate`. Each repository can [define its own format](#let-the-repository-define-the-format). It always needs a config file for the `[poll]` section. Cron does not know the environment variables of your shell, so put the tokens into the config file too. Processed releases are tracked in `~/.pretty-release-notes/processed_releases.json`.
 
-If the summary of any change fails, `poll` does not publish the release notes. The next cycle tries the release again. Finished summaries come from the cache.
+If the summary of any change fails or the config file in the repository is not valid, `poll` does not publish the release notes. The next cycle tries the release again. Finished summaries come from the cache.
 
 Some repositories publish releases that are not versions, for example rolling releases for build artifacts. GitHub generates notes for them from an unrelated previous tag, so they can contain many PRs that are not in a release. To skip them, set glob patterns for their tags:
 
@@ -473,7 +505,7 @@ Breaking changes come first, then "General", then the areas in the configured or
 
 Scopes and labels mean different things in different repositories, so each repository has its own areas. Only `frappe/erpnext` has default areas. A repository without areas puts all changes in "General".
 
-To set the areas of a repository, add a `[grouping.repo_area_headings."owner/repo"]` table. Keys are scopes or labels, values are headings. Several keys can share one heading. A table for `frappe/erpnext` replaces its default areas:
+Maintainers can set the areas in [their repository](#let-the-repository-define-the-format), with `area_headings`. To set the areas of a repository in your `config.toml`, add a `[grouping.repo_area_headings."owner/repo"]` table. Keys are scopes or labels, values are headings. Several keys can share one heading. A table for `frappe/erpnext` replaces its default areas:
 
 ```toml
 [grouping]

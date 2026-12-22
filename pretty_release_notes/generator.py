@@ -2,12 +2,13 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from typing import cast
+from typing import Any, cast
 
 from requests import HTTPError
 
 from .core.config import ReleaseNotesConfig
 from .core.interfaces import NullProgressReporter, ProgressEvent, ProgressReporter
+from .core.repository_config import REPOSITORY_CONFIG_PATH, override_format, parse_repository_config
 from .database import SummaryCache, open_db
 from .github_client import GitHubClient
 from .llm import format_model_name, get_chat_response
@@ -92,6 +93,9 @@ class IncompleteReleaseNotesError(Exception):
 class ReleaseNotesGenerator:
 	"""Generate release notes for one repository.
 
+	Maintainers can define the format in a file in their repository. Its settings win over `config`.
+	`format_overrides`, for example from the command line, win over both. See `override_format()`.
+
 	Only GitHub and LLM requests run in worker threads. The cache and the progress reporter are always called
 	in the calling thread, because they may depend on thread-local state, such as a database connection.
 	"""
@@ -101,29 +105,47 @@ class ReleaseNotesGenerator:
 		config: ReleaseNotesConfig,
 		progress_reporter: ProgressReporter | None = None,
 		cache: SummaryCache | None = None,
+		format_overrides: dict[str, Any] | None = None,
 	):
 		self.config = config
+		self.format_overrides = format_overrides or {}
 		self.github = GitHubClient(config.github.token)
 		self.repository: Repository | None = None
 		self.progress = progress_reporter or NullProgressReporter()
 		self.cache = cache
 
 		# Store config values for easy access
-		self.exclude_change_types = config.filters.exclude_change_types
-		self.exclude_change_labels = config.filters.exclude_change_labels
-		self.exclude_authors = config.filters.exclude_authors
-		self.grouping = config.grouping
 		self.llm_api_key = config.llm.api_key
 		self.llm_model = config.llm.model
 		self.max_patch_size = config.llm.max_patch_size
 		self.reasoning_effort = config.llm.reasoning_effort
-		# Read the prompt first, so that an unreadable file fails before any request
-		self.prompt_template = config.get_prompt()
 		self.db_type = config.database.type
 		self.db_name = config.database.name
 		self.db_read_enabled = config.database.read_enabled
 		self.db_write_enabled = config.database.write_enabled
+		# This also reads the prompt, so that an unreadable file fails before any request
+		self._set_format(config)
+
+	def _set_format(self, config: ReleaseNotesConfig) -> None:
+		config = override_format(config, self.format_overrides)
+		self.exclude_change_types = config.filters.exclude_change_types
+		self.exclude_change_labels = config.filters.exclude_change_labels
+		self.exclude_authors = config.filters.exclude_authors
+		self.grouping = config.grouping
+		self.prompt_template = config.get_prompt()
 		self.force_use_commits = config.force_use_commits
+
+	def _load_repository_config(self) -> None:
+		"""Use the format from the file in the repository, if there is one."""
+		assert self.repository is not None, "Repository must be initialized"
+		content = self.github.get_file(self.repository, REPOSITORY_CONFIG_PATH)
+		if content is None:
+			self._set_format(self.config)
+			return
+
+		repo = f"{self.repository.owner}/{self.repository.name}"
+		self._set_format(override_format(self.config, parse_repository_config(content, repo)))
+		self.progress.report(ProgressEvent(type="info", message=f"Using {REPOSITORY_CONFIG_PATH} from {repo}"))
 
 	def initialize_repository(self, owner: str, name: str):
 		self.repository = self.github.get_repository(owner, name)
@@ -137,8 +159,10 @@ class ReleaseNotesGenerator:
 
 		Raises:
 			IncompleteReleaseNotesError: If the summary of any change failed. The other summaries are cached.
+			RepositoryConfigError: If the config file in the repository is not valid.
 		"""
 		assert self.repository is not None, "Repository must be initialized before generating release notes"
+		self._load_repository_config()
 		release = self._get_release(tag)
 		# GitHub returns null for a release that was created with empty notes
 		old_body = release["body"] or ""
@@ -232,6 +256,7 @@ class ReleaseNotesGenerator:
 	def summarize_pr(self, pr_no: int) -> ReleaseNotesLine:
 		"""Return a line with the summary of one PR, or with the error. The cache and the filters are not used."""
 		assert self.repository is not None, "Repository must be initialized before summarizing a PR"
+		self._load_repository_config()
 		line = ReleaseNotesLine(original_line="", change=self.github.get_pr(self.repository, str(pr_no)))
 		self._summarize_line(line)
 		return line
