@@ -35,11 +35,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-web = [
-    "fastapi~=0.162.0",
-    "uvicorn~=0.54.0",
-    "pydantic~=2.14",
-]
 dev = [
     "pytest~=9.2",
     "pytest-cov~=7.1",
@@ -65,7 +60,6 @@ packages = [
     "pretty_release_notes.core",
     "pretty_release_notes.models",
     "pretty_release_notes.adapters",
-    "pretty_release_notes.web",
 ]
 
 [tool.setuptools.package-data]

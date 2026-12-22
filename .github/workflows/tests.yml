@@ -22,7 +22,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: pip install -e .[dev,web]
+        run: pip install -e .[dev]
 
       - name: Run tests
         run: pytest --cov=pretty_release_notes --cov-report=term-missing
