@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from any_llm import AnyLLM
@@ -20,7 +20,6 @@ from any_llm.exceptions import (
 	RateLimitError,
 	UnsupportedProviderError,
 )
-from tenacity import wait_none
 
 from pretty_release_notes.openai_client import format_model_name, get_chat_response
 
@@ -162,7 +161,7 @@ class TestOpenAIClient:
 
 @pytest.fixture
 def no_backoff(monkeypatch):
-	monkeypatch.setattr(cast(Any, get_chat_response).retry, "wait", wait_none())
+	monkeypatch.setattr(cast(Any, get_chat_response).retry, "wait", Mock(return_value=0))
 
 
 @pytest.fixture
@@ -236,6 +235,7 @@ class TestRetries:
 
 		assert _get_response() == "summary"
 		assert mock_acompletion.call_count == 2
+		assert _was_retried()
 
 	@pytest.mark.parametrize("empty_content", [None, "", " \n"])
 	@patch("any_llm.acompletion")
@@ -251,13 +251,13 @@ class TestRetries:
 		with pytest.raises(MissingApiKeyError):
 			_get_response(api_key="")
 
-		assert _attempts() == 1
+		assert not _was_retried()
 
 	def test_unknown_provider_is_not_retried(self):
 		with pytest.raises(UnsupportedProviderError):
 			_get_response("unknown:some-model")
 
-		assert _attempts() == 1
+		assert not _was_retried()
 
 	def test_missing_provider_sdk_names_the_extra_to_install(self, monkeypatch):
 		provider_class = AnyLLM.get_provider_class("anthropic")
@@ -266,11 +266,13 @@ class TestRetries:
 		with pytest.raises(ImportError, match=r"anthropic.*pretty-release-notes\[all\]"):
 			_get_response("anthropic:some-model")
 
-		assert _attempts() == 1
+		assert not _was_retried()
 
 
-def _attempts() -> int:
-	return cast(int, cast(Any, get_chat_response).statistics["attempt_number"])
+def _was_retried() -> bool:
+	"""The `no_backoff` fixture replaces the wait function, which tenacity calls before each retry."""
+	wait: Mock = cast(Any, get_chat_response).retry.wait
+	return wait.call_count > 0
 
 
 @pytest.mark.parametrize(
