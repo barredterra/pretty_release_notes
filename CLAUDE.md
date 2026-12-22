@@ -281,7 +281,8 @@ Despite the legacy module name, this file is now a generic LLM adapter.
 - Unqualified model names still default to OpenAI for backward compatibility
 - Applies OpenAI `service_tier="flex"` for supported `o3`, `o4-mini`, and selected `gpt-5*` models, and `auto` otherwise
 - `format_model_name()` produces user-facing model labels for generated notes
-- `get_chat_response()` is wrapped in retry logic with random exponential backoff and up to six attempts
+- `get_chat_response()` retries temporary errors (timeouts, connection errors, 408, 409, 429, 5xx) with random exponential backoff and up to six attempts; other errors fail at once
+- `any_llm` is imported only when it is used, because the import is slow
 
 ### Data Persistence: `pretty_release_notes/database.py`
 
@@ -719,7 +720,7 @@ The generator can fall back from GitHub regeneration to existing notes, from PR 
 SQLite writes are synchronized with a lock while each thread gets its own connection/cursor pair.
 
 ### 13. Retry Logic with Exponential Backoff
-LLM calls are retried with randomized exponential backoff up to six attempts.
+Temporary LLM errors are retried with randomized exponential backoff up to six attempts.
 
 ### 14. Dataclass-Driven Models and Config
 Most configuration and model objects are dataclasses, which keeps construction, validation, and typing straightforward.

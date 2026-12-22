@@ -3,9 +3,9 @@ from collections.abc import Callable, Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Literal, TypeVar, cast
 
-from any_llm import AnyLLM, acompletion
 from tenacity import (
 	retry,
+	retry_if_exception,
 	stop_after_attempt,
 	wait_random_exponential,
 )
@@ -44,6 +44,8 @@ def normalize_reasoning_effort(reasoning_effort: str | None) -> ReasoningEffort 
 
 
 def _get_model_info(model: str) -> tuple[str, str, bool]:
+	from any_llm import AnyLLM  # slow import, only needed when an LLM is used
+
 	model = model.strip()
 	try:
 		provider, provider_model = AnyLLM.split_model_provider(model)
@@ -55,10 +57,11 @@ def _get_model_info(model: str) -> tuple[str, str, bool]:
 
 
 def _get_provider_kwargs(provider: str, model: str) -> dict[str, object]:
+	# Without unified_exceptions, each provider SDK raises its own exception types.
 	if provider != DEFAULT_PROVIDER:
-		return {}
+		return {"client_args": {"unified_exceptions": True}}
 	return {
-		"client_args": {"timeout": 900.0},
+		"client_args": {"unified_exceptions": True, "timeout": 900.0},
 		"service_tier": "flex" if model in OPENAI_MODELS_WITH_FLEX else "auto",
 	}
 
@@ -123,19 +126,41 @@ def _run_async_in_sync(coro_factory: Callable[[], Coroutine[Any, Any, T]]) -> T:
 		return executor.submit(_run_coro_in_new_loop, coro_factory).result()
 
 
-@retry(wait=wait_random_exponential(min=1, max=60), stop=stop_after_attempt(6), reraise=True)
+def _is_temporary_error(error: BaseException) -> bool:
+	from any_llm.exceptions import AnyLLMError, ProviderError, RateLimitError
+
+	if not isinstance(error, AnyLLMError):
+		return False
+	if error.status_code is None:
+		# No HTTP response: timeouts and connection errors are reported as ProviderError.
+		return isinstance(error, (ProviderError, RateLimitError))
+	if error.code == "insufficient_quota":
+		# OpenAI reports an exhausted quota as 429
+		return False
+	return error.status_code in (408, 409, 429) or error.status_code >= 500
+
+
+@retry(
+	retry=retry_if_exception(_is_temporary_error),
+	wait=wait_random_exponential(min=1, max=60),
+	stop=stop_after_attempt(6),
+	reraise=True,
+)
 def get_chat_response(
 	content: str,
 	model: str,
 	api_key: str,
 	reasoning_effort: ReasoningEffort | None = None,
 ) -> str:
-	"""Get a chat response through any-llm.
+	"""Get a chat response through any-llm. Temporary errors are retried.
 
 	Raises:
-		Exception: If the provider API call fails after all retry attempts
+		AnyLLMError: If the provider API call fails permanently or after all retry attempts
+		ImportError: If the SDK of the provider is not installed
 		ValueError: If the provider API returns empty content
 	"""
+	from any_llm import acompletion
+
 	provider, provider_model, is_provider_qualified = _get_model_info(model)
 	normalized_reasoning_effort = normalize_reasoning_effort(reasoning_effort)
 	completion_kwargs: dict[str, Any] = {
@@ -156,7 +181,13 @@ def get_chat_response(
 	if normalized_reasoning_effort is not None:
 		completion_kwargs["reasoning_effort"] = normalized_reasoning_effort
 
-	chat_completion: Any = _run_async_in_sync(lambda: acompletion(**completion_kwargs))
+	try:
+		chat_completion: Any = _run_async_in_sync(lambda: acompletion(**completion_kwargs))
+	except ImportError as e:
+		raise ImportError(
+			f"The SDK for the LLM provider '{provider}' is not available ({e.__cause__}). "
+			"Install it with: pip install 'pretty-release-notes[all]'"
+		) from e
 
 	response_content: str | None = chat_completion.choices[0].message.content
 	if response_content is None:
