@@ -17,7 +17,7 @@ To this:
 - **Author & Reviewer Attribution** - Credits human contributors while excluding bots
 - **Intelligent Caching** - Stores generated summaries to avoid redundant API calls and reduce costs
 - **Grouped Release Notes** - Optional grouping by conventional commit type (Features, Bug Fixes, Performance, etc.) or by area (Accounts, Stock, etc.)
-- **Multi-Mode Architecture** - Use as CLI tool, Python library, or REST API backend
+- **Multi-Mode Architecture** - Use as CLI tool or Python library
 - **Rich Context** - Incorporates PR descriptions, linked issues, and code diffs for accurate summaries
 - **Interactive Setup** - Guided configuration with validation and migration from legacy formats
 
@@ -156,93 +156,6 @@ client.update_github_release("frappe", "erpnext", "v15.38.4", notes)
 
 For more examples, see [`examples/library_usage.py`](https://github.com/barredterra/pretty_release_notes/blob/main/examples/library_usage.py).
 
-### Web API
-
-The tool can also be run as a REST API server for integration with web frontends.
-
-#### Starting the Server
-
-First, install the package with the web dependencies:
-
-```bash
-uv pip install "pretty-release-notes[web]"
-```
-
-Then start the server:
-
-```bash
-# Using uvicorn directly
-python -m uvicorn pretty_release_notes.web.app:app --host 0.0.0.0 --port 8000
-
-# Or using the provided server script
-python -m pretty_release_notes.web.server
-```
-
-The API will be available at `http://localhost:8000` with interactive documentation at `http://localhost:8000/docs`.
-
-#### API Endpoints
-
-**Health Check**
-```bash
-curl http://localhost:8000/health
-```
-
-**Create Release Notes Job**
-```bash
-curl -X POST http://localhost:8000/generate \
-  -H "Content-Type: application/json" \
-  -d '{
-    "owner": "frappe",
-    "repo": "erpnext",
-    "tag": "v15.38.4",
-    "previous_tag_name": "v15.38.0",
-    "github_token": "ghp_your_token_here",
-    "llm_key": "sk-your_key_here",
-    "llm_model": "openai:gpt-4.1",
-    "reasoning_effort": "medium",
-    "exclude_types": ["chore", "ci", "refactor"],
-    "exclude_labels": ["skip-release-notes"],
-    "exclude_authors": ["dependabot[bot]"],
-    "no_read": false,
-    "no_write": false
-  }'
-```
-
-Legacy `openai_key`, `openai_model`, and `openai_reasoning_effort` request fields are still accepted for backward compatibility. Use `no_database` to skip both cache reads and writes.
-
-Response:
-```json
-{
-  "job_id": "550e8400-e29b-41d4-a716-446655440000",
-  "status": "pending",
-  "created_at": "2025-01-19T10:30:00.000000"
-}
-```
-
-**Check Job Status**
-```bash
-curl http://localhost:8000/jobs/{job_id}
-```
-
-Response:
-```json
-{
-  "job_id": "550e8400-e29b-41d4-a716-446655440000",
-  "status": "completed",
-  "created_at": "2025-01-19T10:30:00.000000",
-  "completed_at": "2025-01-19T10:30:15.000000",
-  "result": "## What's Changed\n* Fixed bug...",
-  "progress": [
-    {
-      "timestamp": "2025-01-19T10:30:05.000000",
-      "type": "success",
-      "message": "Downloaded PRs in 0.42 seconds."
-    }
-  ],
-  "error": null
-}
-```
-
 ### Automated Polling
 
 Run release note generation automatically whenever a new release is published. Add the repos you want to watch to your config:
@@ -366,7 +279,7 @@ cd pretty_release_notes
 
 python -m venv env
 source env/bin/activate
-pip install -e .[dev,web]
+pip install -e .[dev]
 ```
 
 See [CONTRIBUTING.md](https://github.com/barredterra/pretty_release_notes/blob/main/CONTRIBUTING.md) for development setup, testing, code quality tools, and commit conventions.
