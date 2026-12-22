@@ -87,13 +87,8 @@ class DatabaseConfig:
 
 DEFAULT_EXCLUDE_CHANGE_TYPES = ("chore", "refactor", "ci", "style", "test")
 DEFAULT_EXCLUDE_CHANGE_LABELS = ("skip-release-notes",)
-DEFAULT_EXCLUDE_AUTHORS = (
-	"mergify[bot]",
-	"copilot-pull-request-reviewer[bot]",
-	"coderabbitai[bot]",
-	"dependabot[bot]",
-	"cursor[bot]",
-)
+# Names with the suffix "[bot]" are always excluded. GitHub shows Copilot without it.
+DEFAULT_EXCLUDE_AUTHORS = ("Copilot",)
 
 
 @dataclass

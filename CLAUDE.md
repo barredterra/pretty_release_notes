@@ -65,7 +65,7 @@ Set `HOME` to a temporary directory when you run the real CLI. Otherwise, it use
 - **The cache key is the PR number or the commit SHA.** A direct backport uses the number of the original PR, so both get the same summary. The prompt and the model are not part of the key. The latest entry wins.
 - **Maintainers define the format.** Their repository file wins over the config of the person who runs the tool. The generator merges it into a copy of the config, because `poll` and the library use one config for many repositories.
 - **Precedence:** command line, then the repository file (format only), then `GH_TOKEN` and `LLM_API_KEY`, then the config file, then defaults. A flag overrides the file only if it is given, so flags like `--group-by-type` default to `None`.
-- **Filters have defaults.** `None` keeps the default, and an empty set disables the filter.
+- **Filters have defaults.** `None` keeps the default, and an empty set disables the filter. Accounts that end with `[bot]` are never credited, also with an empty set.
 - **Area headings are per repository**, because scopes and labels mean different things in each repository. Only `frappe/erpnext` has defaults.
 - **`setup` updates the config file in place** with `tomlkit`. It keeps comments and settings that it does not ask for.
 - **`poll` tracks processed and labeled releases separately**, so a failure in one step does not repeat the other.

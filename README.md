@@ -97,9 +97,11 @@ These changes and authors are excluded by default:
 | --- | --- |
 | `exclude_change_types` | `chore`, `refactor`, `ci`, `style`, `test` |
 | `exclude_change_labels` | `skip-release-notes` |
-| `exclude_authors` | `mergify[bot]`, `copilot-pull-request-reviewer[bot]`, `coderabbitai[bot]`, `dependabot[bot]`, `cursor[bot]` |
+| `exclude_authors` | `Copilot` |
 
 A setting in `config.toml` replaces its default. An empty list disables the filter, for example `exclude_change_types = []`.
+
+`exclude_authors` removes names from the list of authors and reviewers, but keeps their changes. Names that end with `[bot]`, such as `dependabot[bot]`, are always removed. So you only need to add bots that use a normal account.
 
 ### Prompt
 
@@ -143,7 +145,7 @@ ai_note = "Written by {model} and checked by our team."
 [filters]
 exclude_change_types = ["chore", "ci", "refactor", "test"]
 exclude_change_labels = ["skip-release-notes"]
-exclude_authors = ["dependabot[bot]"]
+exclude_authors = ["Copilot", "my-ci-account"]
 
 [grouping]
 group_by_area = true

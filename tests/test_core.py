@@ -129,7 +129,7 @@ class TestFilterConfig:
 		config = FilterConfig()
 		assert config.exclude_change_types == {"chore", "refactor", "ci", "style", "test"}
 		assert config.exclude_change_labels == {"skip-release-notes"}
-		assert "dependabot[bot]" in config.exclude_authors
+		assert config.exclude_authors == {"Copilot"}
 
 	def test_with_custom_filters(self):
 		config = FilterConfig(

@@ -30,9 +30,11 @@ In v2, a filter that was not in the config file did not exclude anything. Now it
 | --- | --- |
 | `exclude_change_types` | `chore`, `refactor`, `ci`, `style`, `test` |
 | `exclude_change_labels` | `skip-release-notes` |
-| `exclude_authors` | `mergify[bot]`, `copilot-pull-request-reviewer[bot]`, `coderabbitai[bot]`, `dependabot[bot]`, `cursor[bot]` |
+| `exclude_authors` | `Copilot` |
 
 If your config file sets all three filters, nothing changes. `setup` and `config.toml.example` set them.
+
+There is one exception: accounts that end with `[bot]` are never in the list of authors and reviewers, whatever you set. You can remove them from `exclude_authors`.
 
 **To disable a filter**, set it to an empty list:
 
