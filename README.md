@@ -38,6 +38,8 @@ This includes support for OpenAI and Anthropic models. Most other providers, for
 uv tool install "pretty-release-notes[all]"
 ```
 
+If you used v2, read [Upgrading to v3](https://github.com/barredterra/pretty_release_notes/blob/main/docs/upgrading-to-v3.md) first.
+
 ## Configuration
 
 ### Interactive Setup (Recommended)
