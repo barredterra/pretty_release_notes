@@ -13,7 +13,6 @@ from .core.config import (
 	ReleaseNotesConfig,
 )
 from .core.interfaces import (
-	CompositeProgressReporter,
 	NullProgressReporter,
 	ProgressEvent,
 	ProgressReporter,
@@ -44,5 +43,4 @@ __all__ = [
 	"ProgressReporter",
 	"ProgressEvent",
 	"NullProgressReporter",
-	"CompositeProgressReporter",
 ]

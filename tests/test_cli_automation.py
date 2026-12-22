@@ -322,6 +322,7 @@ def _load_filters(source: str, tmp_path: Path, disable_types: bool) -> FilterCon
 	return TomlConfigLoader(path).load().filters
 
 
+@pytest.mark.filterwarnings("ignore:.*ConfigLoader is deprecated:DeprecationWarning")
 @pytest.mark.parametrize("source", ["toml", "dict", "env"])
 def test_filters_have_defaults_and_can_be_disabled(tmp_path, source):
 	assert _load_filters(source, tmp_path, disable_types=False) == FilterConfig()
