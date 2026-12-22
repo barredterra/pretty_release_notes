@@ -238,6 +238,76 @@ def test_flags_win_over_config_file_only_if_given(default_config_path, github, l
 	assert config.llm.model == "anthropic:some-model"
 
 
+def test_preview_prints_only_the_summary(credentials, github, llm):
+	llm.answers["chore: third"] = " - Updates the *docs*.\n"
+
+	# The default filters exclude this PR
+	result = runner.invoke(app, ["preview", "owner/repo", "3"])
+
+	assert result.exit_code == 0, result.output
+	assert result.stdout == "Updates the *docs*.\n"
+	assert result.stderr == ""
+
+
+def test_preview_does_not_use_cache_or_publish(default_config_path, github, llm, tmp_path):
+	cache = tmp_path / "cache.sqlite"
+	default_config_path.write_text(f'{CONFIG}[database]\ntype = "sqlite"\nname = "{cache}"')
+
+	runner.invoke(app, ["preview", "repo", "1"])
+	assert not cache.exists()
+
+	runner.invoke(app, ["generate", "repo", "v1.0.0", "--output", str(tmp_path / "notes.md")])
+	assert cache.exists()
+	cached = cache.read_bytes()
+
+	llm.answers["fix: first"] = "New summary"
+	result = runner.invoke(app, ["preview", "repo", "1"])
+
+	assert result.stdout == "New summary\n"
+	assert cache.read_bytes() == cached
+	assert github.published == []
+
+
+def test_preview_options_win_over_config_file(default_config_path, github, llm, tmp_path):
+	prompt_file = tmp_path / "prompt.txt"
+	prompt_file.write_text("My prompt")
+	default_config_path.write_text(f'prompt_path = "{prompt_file}"\n{CONFIG}model = "openai:file-model"')
+	default_config_path.rename(tmp_path / "other.toml")
+	args = ["preview", "repo", "1", "--owner", "other", "--config-path", str(tmp_path / "other.toml")]
+	overrides = ["--prompt-preset", "frappe", "--model", "anthropic:some-model", "--reasoning-effort", "high"]
+
+	with (
+		patch("pretty_release_notes.generator.get_chat_response", wraps=llm) as ask,
+		patch.object(github, "get_repository", wraps=github.get_repository) as get_repository,
+	):
+		runner.invoke(app, args)
+		runner.invoke(app, [*args, *overrides])
+		runner.invoke(app, [*args, *overrides, "--prompt-path", str(prompt_file)])
+
+	from_file, preset, path = (call.kwargs for call in ask.call_args_list)
+	assert from_file["content"].startswith("My prompt")
+	assert (from_file["model"], from_file["reasoning_effort"]) == ("openai:file-model", None)
+	assert "DocType" in preset["content"]
+	assert (preset["model"], preset["reasoning_effort"]) == ("anthropic:some-model", "high")
+	assert path["content"].startswith("My prompt")
+	get_repository.assert_called_with("other", "repo")
+
+
+def test_preview_errors(credentials, github, llm):
+	llm.answers["fix: first"] = RuntimeError("invalid API key\nSee the docs")
+	result = runner.invoke(app, ["preview", "owner/repo", "1"])
+	_assert_error(result, "PR #1: fix: first", "invalid API key See the docs")
+	assert result.stdout == ""
+
+	with patch.object(github, "get_pr", side_effect=HTTPError("404 Client Error: Not Found")):
+		_assert_error(runner.invoke(app, ["preview", "owner/repo", "9"]), "owner/repo#9", "404")
+
+	_assert_error(runner.invoke(app, ["preview", "repo", "1"]), "Invalid repository 'repo'")
+	_assert_error(runner.invoke(app, ["preview", "owner/repo", "1", "--prompt-path", "missing.txt"]), "missing.txt")
+	_assert_error(runner.invoke(app, ["preview", "owner/repo", "1", "--model", "unknown:model"]), "'unknown'")
+	_assert_error(runner.invoke(app, ["preview", "owner/repo", "1", "--reasoning-effort", "huge"]), "huge")
+
+
 def _load_filters(source: str, tmp_path: Path, disable_types: bool) -> FilterConfig:
 	if source == "dict":
 		values = {"github_token": "token", "llm_api_key": "key"}
