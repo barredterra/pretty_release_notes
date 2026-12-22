@@ -1,16 +1,17 @@
 import time
-from collections.abc import Callable
-from functools import partial
-from typing import Any, cast
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from typing import cast
 
 from requests import HTTPError
 
 from .core.config import ReleaseNotesConfig
-from .core.execution import ExecutionStrategy, ThreadPoolStrategy
 from .core.interfaces import NullProgressReporter, ProgressEvent, ProgressReporter
-from .database import get_db
+from .database import SummaryCache, open_db
 from .github_client import GitHubClient
 from .models import ReleaseNotes, ReleaseNotesLine, Repository
+from .models.change import Change
 from .openai_client import format_model_name, get_chat_response
 
 
@@ -60,6 +61,16 @@ def _describe_change(change: object) -> str:
 	return type(change).__name__
 
 
+@contextmanager
+def _thread_pool() -> Iterator[ThreadPoolExecutor]:
+	"""Thread pool for network requests. If the `with` block fails, tasks that did not start are cancelled."""
+	pool = ThreadPoolExecutor(max_workers=10)
+	try:
+		yield pool
+	finally:
+		pool.shutdown(cancel_futures=True)
+
+
 class IncompleteReleaseNotesError(Exception):
 	"""Some changes have no summary, because the LLM failed or returned an empty response.
 
@@ -79,17 +90,23 @@ class IncompleteReleaseNotesError(Exception):
 
 
 class ReleaseNotesGenerator:
+	"""Generate release notes for one repository.
+
+	Only GitHub and LLM requests run in worker threads. The cache and the progress reporter are always called
+	in the calling thread, because they may depend on thread-local state, such as a database connection.
+	"""
+
 	def __init__(
 		self,
 		config: ReleaseNotesConfig,
 		progress_reporter: ProgressReporter | None = None,
-		execution_strategy: ExecutionStrategy | None = None,
+		cache: SummaryCache | None = None,
 	):
 		self.config = config
 		self.github = GitHubClient(config.github.token)
 		self.repository: Repository | None = None
 		self.progress = progress_reporter or NullProgressReporter()
-		self.execution = execution_strategy or ThreadPoolStrategy()
+		self.cache = cache
 
 		# Store config values for easy access
 		self.exclude_change_types = config.filters.exclude_change_types
@@ -178,7 +195,8 @@ class ReleaseNotesGenerator:
 			release_notes.lines = self._get_commit_lines(tag, previous_tag_name) + release_notes.lines
 
 		process_start_time = time.time()
-		self._process_lines(release_notes.lines)
+		with self._open_cache() as cache:
+			self._process_lines(release_notes.lines, cache)
 		process_end_time = time.time()
 		self.progress.report(
 			ProgressEvent(
@@ -213,12 +231,9 @@ class ReleaseNotesGenerator:
 
 	def _get_prs_for_lines(self, lines: list["ReleaseNotesLine"]) -> None:
 		"""Download info for all PRs in parallel."""
-		tasks: list[Callable[[], Any]] = [
-			partial(self._get_pr_for_line, line) for line in lines if line.pr_no and not line.is_new_contributor
-		]
-
-		if tasks:
-			self.execution.execute_parallel(tasks)
+		with _thread_pool() as pool:
+			# list() waits for all downloads and raises the first error
+			list(pool.map(self._get_pr_for_line, lines))
 
 	def _get_pr_for_line(self, line: "ReleaseNotesLine"):
 		"""Download info for a single PR."""
@@ -226,11 +241,81 @@ class ReleaseNotesGenerator:
 		if line.pr_no and not line.is_new_contributor:
 			line.change = self.github.get_pr(self.repository, line.pr_no)
 
-	def _process_lines(self, lines: list["ReleaseNotesLine"]) -> None:
-		"""Process all lines in parallel."""
-		tasks: list[Callable[[], Any]] = [partial(self._process_line, line, self.prompt_template) for line in lines]
-		if tasks:
-			self.execution.execute_parallel(tasks)
+	def _open_cache(self) -> AbstractContextManager[SummaryCache | None]:
+		if self.cache is None and (self.db_read_enabled or self.db_write_enabled):
+			return open_db(self.db_type, self.db_name)
+
+		return nullcontext(self.cache)
+
+	def _process_lines(self, lines: list["ReleaseNotesLine"], cache: SummaryCache | None) -> None:
+		"""Set the summary or the error of each line that needs one."""
+		assert self.repository is not None, "Repository must be initialized"
+
+		lines_to_summarize = []
+		for line in lines:
+			if line.change and not line.is_new_contributor:
+				if self._is_excluded(line.change):
+					continue
+
+				if cache is not None and self.db_read_enabled:
+					line.sentence = cache.get_sentence(self.repository, line.change.get_summary_key())
+
+				if not line.sentence:
+					lines_to_summarize.append(line)
+					continue
+
+			self.progress.report(ProgressEvent(type="markdown", message=str(line)))
+
+		with _thread_pool() as pool:
+			futures = {pool.submit(self._summarize_line, line): line for line in lines_to_summarize}
+			for future in as_completed(futures):
+				if future.exception():
+					# A GitHub request failed. Finish the other summaries first, the error is raised below.
+					continue
+
+				line = futures[future]
+				if line.error:
+					self.progress.report(ProgressEvent(type="error", message=line.error))
+					continue
+
+				assert line.change and line.sentence
+				if cache is not None and self.db_write_enabled:
+					cache.store_sentence(self.repository, line.change.get_summary_key(), line.sentence)
+				self.progress.report(ProgressEvent(type="markdown", message=str(line)))
+
+			for future in futures:
+				future.result()
+
+	def _is_excluded(self, change: Change) -> bool:
+		if change.conventional_type in self.exclude_change_types:
+			return True
+
+		return bool(change.labels and change.labels & self.exclude_change_labels)
+
+	def _summarize_line(self, line: "ReleaseNotesLine") -> None:
+		"""Ask the LLM for a summary. This runs in a worker thread: do not use the cache or report progress here."""
+		assert line.change is not None
+		prompt = line.change.get_prompt(
+			prompt_template=self.prompt_template,
+			max_patch_size=self.max_patch_size,
+		)
+
+		try:
+			summary = get_chat_response(
+				content=prompt,
+				model=self.llm_model,
+				api_key=self.llm_api_key,
+				reasoning_effort=self.reasoning_effort,
+			)
+			summary = summary.strip().lstrip(" -")
+			if not summary:
+				raise ValueError("LLM API returned an empty response")
+			line.sentence = summary
+		except Exception as e:
+			line.error = (
+				f"LLM API error ({format_model_name(self.llm_model)}) "
+				f"for {_describe_change(line.change)}: {_format_error(e)}"
+			)
 
 	def update_on_github(self, new_body: str, tag: str) -> bool:
 		"""Update release notes on GitHub. Return False if GitHub rejected the update with 403.
@@ -283,57 +368,6 @@ class ReleaseNotesGenerator:
 				)
 			]
 		)
-
-	def _process_line(self, line: "ReleaseNotesLine", prompt_template: str):
-		assert self.repository is not None, "Repository must be initialized"
-		needs_db = self.db_read_enabled or self.db_write_enabled
-		db = get_db(self.db_type, self.db_name) if needs_db else None
-
-		if not line.change or line.is_new_contributor:
-			self.progress.report(ProgressEvent(type="markdown", message=str(line)))
-			return
-
-		if line.change.conventional_type in self.exclude_change_types:
-			return
-
-		if line.change.labels and line.change.labels & self.exclude_change_labels:
-			return
-
-		change_id = line.change.get_summary_key()
-		if db and self.db_read_enabled:
-			stored_sentence = db.get_sentence(self.repository, change_id)
-			if stored_sentence:
-				line.sentence = stored_sentence
-				self.progress.report(ProgressEvent(type="markdown", message=str(line)))
-				return
-
-		prompt = line.change.get_prompt(
-			prompt_template=prompt_template,
-			max_patch_size=self.max_patch_size,
-		)
-
-		try:
-			change_summary = get_chat_response(
-				content=prompt,
-				model=self.llm_model,
-				api_key=self.llm_api_key,
-				reasoning_effort=self.reasoning_effort,
-			)
-			change_summary = change_summary.strip().lstrip(" -")
-			if not change_summary:
-				raise ValueError("LLM API returned an empty response")
-		except Exception as e:
-			line.error = (
-				f"LLM API error ({format_model_name(self.llm_model)}) "
-				f"for {_describe_change(line.change)}: {_format_error(e)}"
-			)
-			self.progress.report(ProgressEvent(type="error", message=line.error))
-			return
-
-		if db and self.db_write_enabled:
-			db.store_sentence(self.repository, change_id, change_summary)
-		line.sentence = change_summary
-		self.progress.report(ProgressEvent(type="markdown", message=str(line)))
 
 	def _get_release(self, tag: str):
 		assert self.repository is not None, "Repository must be initialized"

@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from any_llm.exceptions import UnsupportedProviderError
 from requests import RequestException
 
 from .adapters.cli_progress import CLIProgressReporter
@@ -31,7 +30,7 @@ app = typer.Typer(
 	pretty_exceptions_show_locals=False,  # local variables contain secrets
 )
 
-CONFIG_ERRORS = (OSError, ValueError, UnsupportedProviderError)
+CONFIG_ERRORS = (OSError, ValueError)
 
 
 @contextmanager

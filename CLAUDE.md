@@ -98,7 +98,6 @@ pretty_release_notes/                 # Main package
 │   ├── __init__.py
 │   ├── config.py                     # Typed configuration models
 │   ├── config_loader.py              # TOML, dict, and .env loaders
-│   ├── execution.py                  # Parallel execution strategies
 │   └── interfaces.py                 # Progress interfaces and events
 ├── adapters/
 │   ├── __init__.py
@@ -124,8 +123,7 @@ tests/                                # Pytest suite
 ├── pull_request.py                   # PR fixtures
 ├── test_api.py
 ├── test_core.py
-├── test_database_threading.py
-├── test_execution.py
+├── test_embedding.py
 ├── test_models_utils.py
 ├── test_openai_client.py
 ├── test_pull_request.py
@@ -180,12 +178,6 @@ pyproject.toml                        # Packaging, dependencies, tool config
 - `DictConfigLoader`: Programmatic loader; supports `llm_*` keys and legacy `openai_*` fallbacks
 - `EnvConfigLoader`: Legacy `.env` loader kept for backward compatibility and migration workflows
 
-**`pretty_release_notes/core/execution.py`** - Execution strategies:
-- `ExecutionStrategy`: Abstract interface for parallel work
-- `ThreadPoolStrategy`: Default strategy used by `ReleaseNotesGenerator`
-- `ThreadingStrategy`: Older direct-threading implementation kept for compatibility
-- `SequentialStrategy`: Useful for debugging or constrained environments
-
 ### Adapters: `pretty_release_notes/adapters/`
 
 **`pretty_release_notes/adapters/cli_progress.py`** - CLI adapter:
@@ -197,13 +189,14 @@ pyproject.toml                        # Packaging, dependencies, tool config
 **`ReleaseNotesClient`** - High-level library interface:
 - `generate_release_notes()`: Generate release notes for a repo and tag
 - `update_github_release()`: Write generated notes back to GitHub
-- Accepts a `ReleaseNotesConfig` plus an optional `ProgressReporter`
+- Accepts a `ReleaseNotesConfig` plus an optional `ProgressReporter` and `SummaryCache`
 
 **`ReleaseNotesBuilder`** - Fluent builder for library usage:
 - `with_github_token()`: Set GitHub authentication
 - `with_llm()`: Primary LLM configuration method
 - `with_openai()`: Backward-compatible alias for `with_llm()`
 - `with_database()`: Configure CSV/SQLite caching, with optional `no_read` / `no_write` controls
+- `with_cache()`: Use a custom `SummaryCache` instead of a cache file
 - `with_filters()`: Configure excluded types, labels, and authors
 - `with_grouping()`: Enable and customize grouped output headings
 - `with_prompt()`, `with_prompt_file()`, `with_prompt_preset()`: Set the prompt as text, file or preset (in this order of precedence)
@@ -249,7 +242,7 @@ pyproject.toml                        # Packaging, dependencies, tool config
 
 ### Core Logic: `pretty_release_notes/generator.py` - `ReleaseNotesGenerator`
 
-- Constructor accepts `ReleaseNotesConfig`, optional `ProgressReporter`, and optional `ExecutionStrategy`
+- Constructor accepts `ReleaseNotesConfig`, optional `ProgressReporter`, and optional `SummaryCache`
 - Initializes a `GitHubClient` and normalizes commonly used config fields
 - `initialize_repository()`: Loads repository metadata before generation/update operations
 - `generate()` workflow:
@@ -260,7 +253,7 @@ pyproject.toml                        # Packaging, dependencies, tool config
   - Parses lines into `ReleaseNotes`
   - Downloads PR details in parallel
   - Falls back to commit lines when forced or when PR parsing produced no usable changes
-  - Processes lines in parallel with cache lookup + LLM summarization
+  - Summarizes lines in parallel. Only GitHub and LLM requests run in worker threads; the cache and progress events stay in the calling thread
   - Loads reviewers
   - Serializes final markdown with filters, attribution, grouping, and LLM disclosure
 - `update_on_github()` updates the release body and gracefully skips 403 errors
@@ -287,13 +280,11 @@ Despite the legacy module name, this file is now a generic LLM adapter.
 
 ### Data Persistence: `pretty_release_notes/database.py`
 
-- `Database`: Base interface for cached sentence storage
+- `SummaryCache`: Protocol for cached sentence storage, also for custom caches
 - `CSVDatabase`: CSV-backed cache; `get_sentence` returns the latest row for a key
-- `SQLiteDatabase`: Thread-safe SQLite cache; `get_sentence` returns the latest row by `rowid`
-  - Uses thread-local connections/cursors
-  - Protects write transactions with a lock
-  - Creates the table and index lazily
-- `get_db()`: Factory that resolves relative database names into `~/.pretty-release-notes/`
+- `SQLiteDatabase`: SQLite cache with one connection, for one thread; `get_sentence` returns the latest row by `rowid`
+  - Commits each write at once, so other processes can use the same file
+- `open_db()`: Context manager, used once per `generate()`; resolves relative database names into `~/.pretty-release-notes/`
 - Absolute database paths are honored as-is
 
 ### UI: `pretty_release_notes/ui.py` - `CLI`
@@ -697,14 +688,14 @@ Core generation logic is kept separate from CLI, library, and web adapters.
 ### 3. Strategy Pattern for Configuration Loading
 `TomlConfigLoader`, `DictConfigLoader`, and `EnvConfigLoader` all produce the same `ReleaseNotesConfig` shape.
 
-### 4. Strategy Pattern for Parallel Execution
-`ReleaseNotesGenerator` delegates parallel work to an `ExecutionStrategy`, making threading behavior swappable and testable.
+### 4. Worker Threads Only for Network Requests
+`ReleaseNotesGenerator` uses a thread pool for GitHub and LLM requests. Cache access and progress events run in the calling thread.
 
 ### 5. Protocol-Based Change Abstraction
 The `Change` protocol lets `PullRequest` and `Commit` participate in the same summarization pipeline.
 
 ### 6. Factory Pattern for Cache Backends
-`get_db()` returns either a CSV or SQLite backend based on configuration.
+`open_db()` opens either a CSV or SQLite backend based on configuration.
 
 ### 7. Intelligent Caching and Backport Reuse
 Summaries are cached by `get_summary_key()`, allowing direct backports to reuse the original PR summary.
@@ -721,8 +712,8 @@ Revert PRs are detected from PR body text. When both the original PR and its rev
 ### 11. Graceful Degradation
 The generator can fall back from GitHub regeneration to existing notes, from PR patches to commit messages, and from PR-based notes to raw commits when necessary.
 
-### 12. Thread-Safe SQLite Access
-SQLite writes are synchronized with a lock while each thread gets its own connection/cursor pair.
+### 12. One SQLite Connection per Run
+`generate()` opens the cache once in the calling thread and closes it afterwards.
 
 ### 13. Retry Logic with Exponential Backoff
 Temporary LLM errors are retried with randomized exponential backoff up to six attempts.
@@ -756,7 +747,7 @@ This codebase combines:
 - Parallel GitHub data collection
 - Filtering, grouping, backport reuse, and revert suppression
 
-It is structured for extension: new loaders, adapters, execution strategies, or storage backends can be added without reworking the core generator.
+It is structured for extension: new loaders, adapters, or storage backends can be added without reworking the core generator.
 
 ## Architecture Decisions
 

@@ -18,7 +18,6 @@ from any_llm.exceptions import (
 	MissingApiKeyError,
 	ProviderError,
 	RateLimitError,
-	UnsupportedProviderError,
 )
 from tenacity import wait_none
 
@@ -254,7 +253,7 @@ class TestRetries:
 		assert _attempts() == 1
 
 	def test_unknown_provider_is_not_retried(self):
-		with pytest.raises(UnsupportedProviderError):
+		with pytest.raises(ValueError, match="unknown"):
 			_get_response("unknown:some-model")
 
 		assert _attempts() == 1

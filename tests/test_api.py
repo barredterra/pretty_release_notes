@@ -92,7 +92,7 @@ class TestProgressReporting:
 			client.generate_release_notes("owner", "repo", "v1.0.0")
 
 			# Verify the reporter was passed to the generator
-			MockGenerator.assert_called_once_with(config, reporter)
+			MockGenerator.assert_called_once_with(config, reporter, None)
 
 	def test_silent_operation_with_null_reporter(self):
 		"""Test that silent operation works (no progress output)."""
