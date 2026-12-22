@@ -149,11 +149,11 @@ class TestDatabaseConfig:
 class TestFilterConfig:
 	"""Test FilterConfig."""
 
-	def test_default_empty_sets(self):
+	def test_defaults(self):
 		config = FilterConfig()
-		assert config.exclude_change_types == set()
-		assert config.exclude_change_labels == set()
-		assert config.exclude_authors == set()
+		assert config.exclude_change_types == {"chore", "refactor", "ci", "style", "test"}
+		assert config.exclude_change_labels == {"skip-release-notes"}
+		assert "dependabot[bot]" in config.exclude_authors
 
 	def test_with_custom_filters(self):
 		config = FilterConfig(
@@ -238,7 +238,7 @@ class TestReleaseNotesConfig:
 		assert config.llm.api_key == "llm_key"
 		assert config.openai.api_key == "llm_key"
 		assert config.database.type == "sqlite"
-		assert config.filters.exclude_change_types == set()
+		assert config.filters == FilterConfig()
 		assert "DocType" not in config.get_prompt()
 		assert config.force_use_commits is False
 		assert config.llm.reasoning_effort is None

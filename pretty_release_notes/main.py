@@ -4,11 +4,14 @@
 import json
 import time
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from requests import RequestException
 
 from .adapters.cli_progress import CLIProgressReporter
 from .core.config import PromptPreset, ReleaseNotesConfig
@@ -16,7 +19,7 @@ from .core.config_loader import TomlConfigLoader
 from .generator import IncompleteReleaseNotesError, ReleaseNotesGenerator
 from .github_client import GitHubClient
 from .labeler import label_release
-from .openai_client import SUPPORTED_REASONING_EFFORTS, normalize_reasoning_effort
+from .openai_client import SUPPORTED_REASONING_EFFORTS, format_model_name, normalize_reasoning_effort
 from .setup_command import setup_config
 from .ui import CLI
 
@@ -24,7 +27,35 @@ app = typer.Typer(
 	help="Transform GitHub release notes with AI",
 	invoke_without_command=True,
 	no_args_is_help=True,
+	pretty_exceptions_show_locals=False,  # local variables contain secrets
 )
+
+CONFIG_ERRORS = (OSError, ValueError)
+
+
+@contextmanager
+def _exit_on_error(*expected: type[Exception], context: str = "") -> Iterator[None]:
+	"""Print an expected error as one line and exit with code 1. Other errors keep their traceback."""
+	try:
+		yield
+	except expected as e:
+		prefix = f"Error for {context}" if context else "Error"
+		typer.secho(f"{prefix}: {e}", fg=typer.colors.RED, err=True)
+		raise typer.Exit(code=1) from None
+
+
+def _get_owner_and_name(repo: str, owner: str | None, default_owner: str | None) -> tuple[str, str]:
+	"""Accept "owner/repo", or "repo" with an owner from the command line or the config."""
+	if "/" in repo:
+		if owner:
+			raise ValueError(f"Use either {repo} or --owner {owner}, not both")
+		repo_owner, repo_name = repo.split("/", 1)
+	else:
+		repo_owner, repo_name = owner or default_owner or "", repo
+
+	if not repo_owner or not repo_name or "/" in repo_name:
+		raise ValueError(f"Invalid repository '{repo}'. Use owner/repo, --owner, or [github] owner in the config file")
+	return repo_owner, repo_name
 
 
 @app.callback()
@@ -35,7 +66,7 @@ def callback():
 
 @app.command()
 def generate(
-	repo: str,
+	repo: Annotated[str, typer.Argument(help="owner/repo, or only repo if the owner is configured")],
 	tag: str,
 	owner: str | None = None,
 	previous_tag: str | None = None,
@@ -48,13 +79,29 @@ def generate(
 	prompt_preset: Annotated[
 		PromptPreset | None, typer.Option("--prompt-preset", help="Built-in prompt to use for this run")
 	] = None,
-	force_use_commits: bool = False,
-	group_by_type: bool = True,
+	force_use_commits: Annotated[
+		bool | None,
+		typer.Option("--force-use-commits/--no-force-use-commits", help="Use commits even if there are PRs"),
+	] = None,
+	group_by_type: Annotated[
+		bool | None, typer.Option("--group-by-type/--no-group-by-type", help="Group by conventional commit type")
+	] = None,
 	group_by_area: Annotated[
-		bool, typer.Option("--group-by-area", help="Group by area, such as Accounts or Stock, and collapse large areas")
-	] = False,
+		bool | None,
+		typer.Option(
+			"--group-by-area/--no-group-by-area",
+			help="Group by area, such as Accounts or Stock, and collapse large areas",
+		),
+	] = None,
+	output: Annotated[
+		Path | None,
+		typer.Option("--output", help="Write the release notes to this file. Publish only if --yes is given too"),
+	] = None,
 	yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation and update release notes on GitHub"),
 	config_path: Path | None = None,
+	model: Annotated[
+		str | None, typer.Option("--model", help="LLM model for this run, for example openai:gpt-4.1")
+	] = None,
 	reasoning_effort: str | None = typer.Option(
 		None,
 		"--reasoning-effort",
@@ -65,69 +112,79 @@ def generate(
 
 	Configuration is loaded from ~/.pretty-release-notes/config.toml by default.
 	Use --config-path to specify a different location.
+	The environment variables GH_TOKEN and LLM_API_KEY win over the file.
+	If both are set, no config file is necessary.
 	"""
 	start_time = time.time()
 
-	# Load base config from TOML
-	loader = TomlConfigLoader(config_path)
-	config = loader.load()
-
-	# Override with CLI arguments
-	if owner:
-		config.github.owner = owner
-	if prompt_preset:
-		config.prompt_preset = prompt_preset
-		config.prompt_path = None  # a path from the config file must not win over the command line
-	if prompt_path:
-		config.prompt_path = prompt_path
-	if no_database:
-		config.database.enabled = False
-	if no_db_read:
-		config.database.read_enabled = False
-	if no_db_write:
-		config.database.write_enabled = False
-	config.force_use_commits = force_use_commits
-	if reasoning_effort is not None:
-		config.llm.reasoning_effort = normalize_reasoning_effort(reasoning_effort)
-	if not group_by_type:
-		config.grouping.group_by_type = False
-	if group_by_area:
-		config.grouping.group_by_area = True
-
-	# Create UI and adapter
 	cli = CLI()
-	progress_reporter = CLIProgressReporter(cli)
+	with _exit_on_error(*CONFIG_ERRORS):
+		config = TomlConfigLoader(config_path).load()
 
-	# Determine the owner to use
-	repo_owner = owner or config.github.owner
-	if not repo_owner:
-		raise ValueError("Owner must be specified either via --owner flag or DEFAULT_OWNER in .env")
+		# Override with CLI arguments
+		repo_owner, repo_name = _get_owner_and_name(repo, owner, config.github.owner)
+		if prompt_preset:
+			config.prompt_preset = prompt_preset
+			config.prompt_path = None  # a path from the config file must not win over the command line
+		if prompt_path:
+			config.prompt_path = prompt_path
+		if no_database:
+			config.database.enabled = False
+		if no_db_read:
+			config.database.read_enabled = False
+		if no_db_write:
+			config.database.write_enabled = False
+		if force_use_commits is not None:
+			config.force_use_commits = force_use_commits
+		if model:
+			config.llm.model = model
+		if reasoning_effort is not None:
+			config.llm.reasoning_effort = normalize_reasoning_effort(reasoning_effort)
+		if group_by_type is not None:
+			config.grouping.group_by_type = group_by_type
+		if group_by_type:
+			# Areas win over types, but a setting from the config file must not win over the command line
+			config.grouping.group_by_area = False
+		if group_by_area is not None:
+			config.grouping.group_by_area = group_by_area
 
-	# Create generator with config
-	generator = ReleaseNotesGenerator(config, progress_reporter)
-	generator.initialize_repository(repo_owner, repo)
+		format_model_name(config.llm.model)  # reject an unknown provider now, not after all downloads
+		generator = ReleaseNotesGenerator(config, CLIProgressReporter(cli))
+
+	release = f"{repo_owner}/{repo_name} {tag}"
 	incomplete_error: IncompleteReleaseNotesError | None = None
-	try:
-		notes = generator.generate(tag, previous_tag_name=previous_tag)
-	except IncompleteReleaseNotesError as e:
-		incomplete_error = e
-		notes = e.notes
+	with _exit_on_error(RequestException, context=release):
+		generator.initialize_repository(repo_owner, repo_name)
+		try:
+			notes = generator.generate(tag, previous_tag_name=previous_tag)
+		except IncompleteReleaseNotesError as e:
+			incomplete_error = e
+			notes = e.notes
 
 	cli.show_release_notes("New Release Notes", notes)
 	end_time = time.time()
 	cli.show_success(f"Generated release notes in {end_time - start_time:.2f} seconds total.")
 
+	if output:
+		with _exit_on_error(OSError):
+			output.write_text(notes, encoding="utf-8")
+
 	if incomplete_error:
 		cli.show_error(str(incomplete_error))
-		if yes:
+		if yes or output:
 			cli.show_error("The release notes were not published. Run the command again to retry.")
 			raise typer.Exit(code=1)
 		confirmed = cli.confirm_update("The release notes are incomplete. Publish anyway?")
+	elif output:
+		confirmed = yes
 	else:
 		confirmed = yes or cli.confirm_update()
 
-	if confirmed and not generator.update_on_github(notes, tag):
-		raise typer.Exit(code=1)
+	if confirmed:
+		with _exit_on_error(RequestException, context=release):
+			updated = generator.update_on_github(notes, tag)
+		if not updated:
+			raise typer.Exit(code=1)
 
 
 @app.command()
@@ -181,6 +238,8 @@ def _mark_done(tags_by_repo: dict[str, list[str]], repo_spec: str, tag: str) -> 
 
 
 def _load_poll_config(config_path: Path) -> dict:
+	if not config_path.exists():
+		return {}  # the config file is optional if the environment variables are set
 	with open(config_path, "rb") as f:
 		raw = tomllib.load(f)
 	poll_config: dict = raw.get("poll", {})
@@ -190,7 +249,7 @@ def _load_poll_config(config_path: Path) -> dict:
 def _load_poll_repos(config_path: Path) -> list[str]:
 	repos: list[str] = _load_poll_config(config_path).get("repos", [])
 	if not repos:
-		raise typer.BadParameter("No repos configured. Add [poll] repos = [...] to your config file.")
+		raise ValueError(f"No repos configured. Add [poll] repos = [...] to {config_path}.")
 	return repos
 
 
@@ -208,9 +267,10 @@ def poll(
 	If [poll] release_label is set, also adds that label and a release comment to the PRs of each release.
 	Run with --seed first to skip existing releases, then --install-cron to automate.
 	"""
-	loader = TomlConfigLoader(config_path)
-	config = loader.load()
-	repos = _load_poll_repos(loader.config_path)
+	with _exit_on_error(*CONFIG_ERRORS):
+		loader = TomlConfigLoader(config_path)
+		config = loader.load()
+		repos = _load_poll_repos(loader.config_path)
 	poll_config = _load_poll_config(loader.config_path)
 	release_label: str | None = poll_config.get("release_label")
 	exclude_tags: list[str] = poll_config.get("exclude_tags", [])
@@ -221,7 +281,8 @@ def poll(
 	if seed:
 		for repo_spec in repos:
 			owner, repo_name = repo_spec.split("/", 1)
-			releases = github.list_releases(owner, repo_name)
+			with _exit_on_error(RequestException, context=repo_spec):
+				releases = github.list_releases(owner, repo_name)
 			tags = [str(r["tag_name"]) for r in releases if not r.get("draft")]
 			state["processed"][repo_spec] = tags
 			state["labeled"][repo_spec] = tags
@@ -342,7 +403,7 @@ def _label_release(
 
 @app.command()
 def label(
-	repo: str,
+	repo: Annotated[str, typer.Argument(help="owner/repo, or only repo if the owner is configured")],
 	tag: str,
 	owner: str | None = None,
 	label: str | None = typer.Option(None, "--label", help="Label to add (default: [poll] release_label)"),
@@ -352,20 +413,19 @@ def label(
 
 	PRs that have the label already are skipped.
 	"""
-	loader = TomlConfigLoader(config_path)
-	config = loader.load()
-	label = label or _load_poll_config(loader.config_path).get("release_label")
-	if not label:
-		raise typer.BadParameter("No label given. Use --label or add [poll] release_label to your config file.")
-
-	repo_owner = owner or config.github.owner
-	if not repo_owner:
-		raise typer.BadParameter("Owner must be specified either via --owner or [github] owner in the config file.")
+	with _exit_on_error(*CONFIG_ERRORS):
+		loader = TomlConfigLoader(config_path)
+		config = loader.load()
+		repo_owner, repo_name = _get_owner_and_name(repo, owner, config.github.owner)
+		label = label or _load_poll_config(loader.config_path).get("release_label")
+		if not label:
+			raise ValueError("No label given. Use --label or add [poll] release_label to your config file.")
 
 	github = GitHubClient(config.github.token)
-	repository = github.get_repository(repo_owner, repo)
-	label_release(github, repository, tag, label)
-	typer.echo(f"Labeled PRs of {repo_owner}/{repo} {tag}")
+	with _exit_on_error(RequestException, context=f"{repo_owner}/{repo_name} {tag}"):
+		repository = github.get_repository(repo_owner, repo_name)
+		label_release(github, repository, tag, label)
+	typer.echo(f"Labeled PRs of {repo_owner}/{repo_name} {tag}")
 
 
 if __name__ == "__main__":

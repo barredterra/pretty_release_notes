@@ -157,13 +157,13 @@ pyproject.toml                        # Packaging, dependencies, tool config
 - `LLMConfig`: Provider API key, model name, and max patch size
 - `OpenAIConfig`: Backward-compatible alias for `LLMConfig`
 - `DatabaseConfig`: Cache backend type, name, and `enabled` (sets read/write together); CLI can override read/write separately per run
-- `FilterConfig`: Excluded change types, labels, and authors
+- `FilterConfig`: Excluded change types, labels, and authors. The `DEFAULT_EXCLUDE_*` constants apply to all entry points if a filter is not set; an empty set disables a filter
 - `GroupingConfig`: Grouping toggles, default type headings, `other_heading`, `breaking_changes_heading`, and area settings (`group_by_area`, per-repo `repo_area_headings` with ERPNext defaults only for `frappe/erpnext`, `general_heading`, `get_area_headings()`, `get_area_heading()`)
 - `ReleaseNotesConfig`: Main config object; accepts `llm=` or legacy `openai=` inputs and validates required config on creation
 
 **`pretty_release_notes/core/config_loader.py`** - Configuration loaders:
 - `ConfigLoader`: Abstract base loader
-- `TomlConfigLoader`: Primary CLI loader; reads `~/.pretty-release-notes/config.toml` by default
+- `TomlConfigLoader`: Primary CLI loader; reads `~/.pretty-release-notes/config.toml` by default. `GH_TOKEN` and `LLM_API_KEY` win over the file; if both are set, the default file is optional
 - `TomlConfigLoader` merges `[llm]` with legacy `[openai]`, with `[llm]` taking precedence
 - `DictConfigLoader`: Programmatic loader; supports `llm_*` keys and legacy `openai_*` fallbacks
 - `EnvConfigLoader`: Legacy `.env` loader kept for backward compatibility and migration workflows
@@ -209,7 +209,8 @@ pyproject.toml                        # Packaging, dependencies, tool config
 - Loads TOML config from `~/.pretty-release-notes/config.toml` by default
 - Allows CLI overrides for owner, prompt path and preset, database read/write toggles, commit fallback, grouping, and config path
 - Uses `CLIProgressReporter` to display progress and results
-- Prompts the user before writing updated release notes back to GitHub
+- Prompts the user before writing updated release notes back to GitHub, except with `--yes` or `--output`
+- Prints expected errors (config, GitHub requests) as one line and exits with code 1; other errors show a traceback
 
 **`pretty_release_notes/setup_command.py`** - Interactive setup:
 - Creates or updates user config interactively
@@ -446,7 +447,7 @@ pretty-release-notes generate --no-database erpnext v15.38.4
 ```
 
 CLI parameters:
-- `repo`: Repository name
+- `repo`: `owner/repo`, or only the repository name with `--owner` or a configured owner
 - `tag`: Git tag for the release
 - `--owner`: Override the configured repository owner
 - `--previous-tag`: Specify the previous tag manually
@@ -455,9 +456,11 @@ CLI parameters:
 - `--no-database`: Skip cache read and write (shorthand for both `--no-db-read` and `--no-db-write`)
 - `--prompt-path`: Use a custom prompt file
 - `--prompt-preset`: Use a packaged prompt (`default` or `frappe`)
-- `--force-use-commits`: Force commit-based generation
-- `--group-by-type`: Enable grouped output
-- `--group-by-area`: Group by area and collapse large areas (takes precedence over grouping by type)
+- `--model`: Override the LLM model
+- `--output`: Write the notes to a file; publishes only with `--yes`
+- `--force-use-commits` / `--no-force-use-commits`: Force commit-based generation
+- `--group-by-type` / `--no-group-by-type`: Group by type
+- `--group-by-area` / `--no-group-by-area`: Group by area and collapse large areas (takes precedence over grouping by type)
 - `--config-path`: Use a non-default TOML config file
 
 ### Library Usage
