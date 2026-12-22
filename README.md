@@ -117,6 +117,87 @@ Cached summaries do not change when you change the prompt. Use `--no-db-read` to
 
 ## Usage
 
+### GitHub Action
+
+The action rewrites the release notes when you publish a release. Add the API key of your LLM provider as a [secret](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) and create `.github/workflows/release-notes.yml`:
+
+```yaml
+name: Release Notes
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write # update the release
+  pull-requests: read
+  issues: read
+
+jobs:
+  release-notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: barredterra/pretty_release_notes@v3.0.0
+        with:
+          llm-api-key: ${{ secrets.LLM_API_KEY }}
+```
+
+The action runs on Linux and macOS runners. Use an exact version, because there is no `v3` tag.
+
+| Input | Description |
+| --- | --- |
+| `llm-api-key` | API key of the LLM provider. Required |
+| `github-token` | Default: the token of the workflow. For a release in another repository, use a token with access to that repository |
+| `repository` | `owner/repo` that contains the release. Default: the repository of the workflow |
+| `tag` | Tag of the release. Default: the release that started the workflow |
+| `previous-tag` | Tag to compare with. Default: GitHub selects it |
+| `model` | For example `openai:gpt-4.1` |
+| `prompt-preset` | `default` or `frappe`. See [Prompt](#prompt) |
+| `config-path` | Path to a [config file](#configuration-format) in your repository. Do not put secrets into this file |
+| `all-providers` | Set to `true` to use an LLM provider other than OpenAI and Anthropic. The installation then takes longer |
+
+To use a config file, check out your repository first. A `prompt_path` in the config file is relative to the root of your repository:
+
+```yaml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: barredterra/pretty_release_notes@v3.0.0
+        with:
+          llm-api-key: ${{ secrets.LLM_API_KEY }}
+          config-path: .github/release-notes.toml
+```
+
+If a summary fails or GitHub rejects the update, the step fails. Run the job again to retry.
+
+There is no cache between runs. Each run writes all summaries again, and a [backport](#backports) gets its own summary.
+
+#### Releases Created by a Workflow
+
+A release that a workflow creates with the default `GITHUB_TOKEN` does not start other workflows. In this case, run the action in the same job, after the step that creates the release, and set `tag`. This example uses `semantic-release`:
+
+```yaml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - run: npx --yes semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The tag is empty if there is no new release
+      - id: release
+        run: echo "tag=$(git tag --points-at HEAD)" >> "$GITHUB_OUTPUT"
+
+      - if: steps.release.outputs.tag
+        uses: barredterra/pretty_release_notes@v3.0.0
+        with:
+          llm-api-key: ${{ secrets.LLM_API_KEY }}
+          tag: ${{ steps.release.outputs.tag }}
+```
+
+The job needs the permissions of both steps. If a pushed tag starts your workflow, use `tag: ${{ github.ref_name }}`.
+
 ### CLI
 
 After installation, you can use the CLI in several ways:

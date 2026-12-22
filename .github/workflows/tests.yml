@@ -45,3 +45,37 @@ jobs:
 
       - name: Run tests
         run: pytest --no-cov
+
+  action:
+    name: GitHub Action
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The release does not exist. So the action must install and start, but it cannot call an LLM or write.
+      - name: Run the action
+        id: action
+        uses: ./
+        continue-on-error: true
+        with:
+          llm-api-key: not-a-real-key
+          tag: no-such-release
+
+      # Run the last step of the action again to see why it failed
+      - name: Check that only the release was missing
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+          LLM_API_KEY: not-a-real-key
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: no-such-release
+          PREVIOUS_TAG: ""
+          MODEL: ""
+          PROMPT_PRESET: ""
+          CONFIG_PATH: ""
+        run: |
+          test "$OUTCOME" = "failure"
+          bash action.sh > output.txt 2>&1 || true
+          cat output.txt
+          grep "404 Client Error.*/releases/tags/no-such-release" output.txt
