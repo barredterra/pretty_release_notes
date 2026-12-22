@@ -143,6 +143,9 @@ class ReleaseNotes:
 		if exclude_authors is None:
 			exclude_authors = set()
 
+		def is_credited(login: str) -> bool:
+			return login not in exclude_authors and not login.endswith("[bot]")
+
 		def is_filtered(change):
 			return (
 				is_exluded_type(change)
@@ -227,11 +230,9 @@ class ReleaseNotes:
 			# Original flat list logic
 			lines = "\n".join(str(line) for line in self.lines if not line.change or not is_filtered(line.change))
 
-		authors_string = ", ".join(f"@{author}" for author in self.authors if author not in exclude_authors)
+		authors_string = ", ".join(f"@{author}" for author in self.authors if is_credited(author))
 
-		reviewers_string = ", ".join(
-			f"@{reviewer}" for reviewer in self.get_reviewers() if reviewer not in exclude_authors
-		)
+		reviewers_string = ", ".join(f"@{reviewer}" for reviewer in self.get_reviewers() if is_credited(reviewer))
 
 		if authors_string:
 			lines += f"\n**Authors**: {authors_string}"

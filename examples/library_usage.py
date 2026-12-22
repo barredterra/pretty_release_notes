@@ -45,7 +45,7 @@ def advanced_usage():
 		.with_filters(
 			exclude_types={"chore", "refactor", "ci", "style", "test"},
 			exclude_labels={"skip-release-notes"},
-			exclude_authors={"dependabot[bot]", "github-actions[bot]"},
+			exclude_authors={"Copilot"},
 		)
 		.with_prompt_preset("frappe")  # or .with_prompt("...") or .with_prompt_file(Path("custom_prompt.txt"))
 		.with_force_commits(False)

@@ -64,14 +64,8 @@ exclude_change_types = ["chore", "refactor", "ci", "style", "test"]
 # PR labels to exclude from release notes
 exclude_change_labels = ["skip-release-notes"]
 
-# Authors to exclude (typically bots)
-exclude_authors = [
-    "mergify[bot]",
-    "copilot-pull-request-reviewer[bot]",
-    "coderabbitai[bot]",
-    "dependabot[bot]",
-    "cursor[bot]"
-]
+# Authors and reviewers to exclude. Names that end with "[bot]" are always excluded
+exclude_authors = ["Copilot"]
 
 [poll]
 # Repositories to poll for new releases (used by `pretty-release-notes poll`)

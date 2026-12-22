@@ -442,7 +442,7 @@ class TestUpdateExistingConfig:
 		assert config.github.owner == "frappe"
 		assert config.filters.exclude_change_types == {"chore", "refactor", "ci", "style", "test"}
 		assert config.filters.exclude_change_labels == {"skip-release-notes"}
-		assert "dependabot[bot]" in config.filters.exclude_authors
+		assert config.filters.exclude_authors == {"Copilot"}
 
 	@pytest.mark.parametrize("llm_section", ["", '[llm]\nmodel = "openai:gpt-4.1"\n'])
 	def test_legacy_openai_section_moves_to_llm(self, tmp_path, monkeypatch, llm_section):
