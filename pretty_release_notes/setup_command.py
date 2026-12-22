@@ -16,7 +16,7 @@ from .core.config import (
 	DEFAULT_EXCLUDE_CHANGE_TYPES,
 	PromptPreset,
 )
-from .openai_client import DEFAULT_MODEL, SUPPORTED_REASONING_EFFORTS, normalize_reasoning_effort
+from .llm import DEFAULT_MODEL, SUPPORTED_REASONING_EFFORTS, normalize_reasoning_effort
 
 console = Console()
 

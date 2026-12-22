@@ -10,9 +10,9 @@ from .core.config import ReleaseNotesConfig
 from .core.interfaces import NullProgressReporter, ProgressEvent, ProgressReporter
 from .database import SummaryCache, open_db
 from .github_client import GitHubClient
+from .llm import format_model_name, get_chat_response
 from .models import ReleaseNotes, ReleaseNotesLine, Repository
 from .models.change import Change
-from .openai_client import format_model_name, get_chat_response
 
 
 def _unwrap_retry_error(error: Exception) -> Exception:

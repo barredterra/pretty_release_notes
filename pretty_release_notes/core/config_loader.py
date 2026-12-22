@@ -8,7 +8,7 @@ from typing import Any
 
 from dotenv import dotenv_values
 
-from ..openai_client import DEFAULT_MODEL, normalize_reasoning_effort
+from ..llm import DEFAULT_MODEL, normalize_reasoning_effort
 from .config import (
 	DatabaseConfig,
 	FilterConfig,

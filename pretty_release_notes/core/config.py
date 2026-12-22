@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, get_args
 
-from ..openai_client import DEFAULT_MODEL, ReasoningEffort, normalize_reasoning_effort
+from ..llm import DEFAULT_MODEL, ReasoningEffort, normalize_reasoning_effort
 
 # Each preset is a file in the prompts directory
 PromptPreset = Literal["default", "frappe"]

@@ -21,7 +21,7 @@ from pretty_release_notes.core.interfaces import (
 	ProgressEvent,
 	ProgressReporter,
 )
-from pretty_release_notes.openai_client import DEFAULT_MODEL
+from pretty_release_notes.llm import DEFAULT_MODEL
 
 
 class TestProgressEvent:

@@ -1,6 +1,22 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import typer
 from rich.console import Console
 from rich.markdown import Markdown
+
+CONFIG_ERRORS = (OSError, ValueError)
+
+
+@contextmanager
+def exit_on_error(*expected: type[Exception], context: str = "") -> Iterator[None]:
+	"""Print an expected error as one line and exit with code 1. Other errors keep their traceback."""
+	try:
+		yield
+	except expected as e:
+		prefix = f"Error for {context}" if context else "Error"
+		typer.secho(f"{prefix}: {e}", fg=typer.colors.RED, err=True)
+		raise typer.Exit(code=1) from None
 
 
 class CLI:
