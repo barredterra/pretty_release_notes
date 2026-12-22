@@ -10,7 +10,12 @@ from rich.console import Console
 from rich.prompt import Confirm, Prompt
 from tomlkit.exceptions import TOMLKitError
 
-from .core.config import PromptPreset
+from .core.config import (
+	DEFAULT_EXCLUDE_AUTHORS,
+	DEFAULT_EXCLUDE_CHANGE_LABELS,
+	DEFAULT_EXCLUDE_CHANGE_TYPES,
+	PromptPreset,
+)
 from .openai_client import DEFAULT_MODEL, SUPPORTED_REASONING_EFFORTS, normalize_reasoning_effort
 
 console = Console()
@@ -173,18 +178,15 @@ def setup_config(
 	console.print("\n[bold cyan]Filter Configuration[/bold cyan]")
 	exclude_types = Prompt.ask(
 		"PR/commit types to exclude (comma-separated)",
-		default=existing_values.get("exclude_types", "chore,refactor,ci,style,test"),
+		default=existing_values.get("exclude_types", ",".join(DEFAULT_EXCLUDE_CHANGE_TYPES)),
 	)
 	exclude_labels = Prompt.ask(
 		"PR labels to exclude (comma-separated)",
-		default=existing_values.get("exclude_labels", "skip-release-notes"),
+		default=existing_values.get("exclude_labels", ",".join(DEFAULT_EXCLUDE_CHANGE_LABELS)),
 	)
 	exclude_authors = Prompt.ask(
 		"Authors to exclude (comma-separated)",
-		default=existing_values.get(
-			"exclude_authors",
-			"mergify[bot],copilot-pull-request-reviewer[bot],coderabbitai[bot],dependabot[bot],cursor[bot]",
-		),
+		default=existing_values.get("exclude_authors", ",".join(DEFAULT_EXCLUDE_AUTHORS)),
 	)
 
 	console.print("\n[bold cyan]Output Grouping[/bold cyan]")
