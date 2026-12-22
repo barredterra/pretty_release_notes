@@ -68,7 +68,7 @@ packages = [
 ]
 
 [tool.setuptools.package-data]
-pretty_release_notes = ["py.typed", "prompt.txt"]
+pretty_release_notes = ["py.typed", "prompts/*.txt"]
 
 [tool.ruff]
 line-length = 120

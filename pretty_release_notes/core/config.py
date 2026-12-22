@@ -1,7 +1,11 @@
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal, get_args
 
 from ..openai_client import DEFAULT_MODEL, ReasoningEffort, normalize_reasoning_effort
+
+# Each preset is a file in the prompts directory
+PromptPreset = Literal["default", "frappe"]
 
 
 @dataclass
@@ -172,11 +176,13 @@ class GroupingConfig:
 		return self.general_heading
 
 
-def _get_default_prompt_path() -> Path:
-	"""Get the default prompt.txt path from the package directory."""
-	# Get the directory where this config.py file is located
+def _get_preset_path(preset: PromptPreset) -> Path:
+	valid_presets = get_args(PromptPreset)
+	if preset not in valid_presets:
+		raise ValueError(f"Unknown prompt preset '{preset}'. Valid presets: {', '.join(valid_presets)}")
+
 	package_dir = Path(__file__).parent.parent
-	return package_dir / "prompt.txt"
+	return package_dir / "prompts" / f"{preset}.txt"
 
 
 @dataclass(init=False)
@@ -186,8 +192,10 @@ class ReleaseNotesConfig:
 	database: DatabaseConfig = field(default_factory=DatabaseConfig)
 	filters: FilterConfig = field(default_factory=FilterConfig)
 	grouping: GroupingConfig = field(default_factory=GroupingConfig)
-	prompt_path: Path = field(default_factory=_get_default_prompt_path)
+	prompt_path: Path | None = None
 	force_use_commits: bool = False
+	prompt: str | None = None
+	prompt_preset: PromptPreset = "default"
 
 	def __init__(
 		self,
@@ -199,6 +207,8 @@ class ReleaseNotesConfig:
 		grouping: GroupingConfig | None = None,
 		prompt_path: Path | None = None,
 		force_use_commits: bool = False,
+		prompt: str | None = None,
+		prompt_preset: PromptPreset = "default",
 	):
 		if llm is not None and openai is not None and llm != openai:
 			raise ValueError("Pass either llm or openai configuration, not both")
@@ -212,8 +222,19 @@ class ReleaseNotesConfig:
 		self.database = database if database is not None else DatabaseConfig()
 		self.filters = filters if filters is not None else FilterConfig()
 		self.grouping = grouping if grouping is not None else GroupingConfig()
-		self.prompt_path = prompt_path if prompt_path is not None else _get_default_prompt_path()
+		_get_preset_path(prompt_preset)  # reject an unknown preset now, not when the prompt is read
+		self.prompt = prompt
+		self.prompt_path = prompt_path
+		self.prompt_preset = prompt_preset
 		self.force_use_commits = force_use_commits
+
+	def get_prompt(self) -> str:
+		"""Return the prompt text. `prompt` wins over `prompt_path`, which wins over `prompt_preset`."""
+		if self.prompt is not None:
+			return self.prompt
+
+		path = self.prompt_path or _get_preset_path(self.prompt_preset)
+		return path.read_text()
 
 	@property
 	def openai(self) -> LLMConfig:

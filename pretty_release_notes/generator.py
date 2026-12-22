@@ -82,7 +82,8 @@ class ReleaseNotesGenerator:
 		self.llm_model = config.llm.model
 		self.max_patch_size = config.llm.max_patch_size
 		self.reasoning_effort = config.llm.reasoning_effort
-		self.prompt_path = config.prompt_path
+		# Read the prompt first, so that an unreadable file fails before any request
+		self.prompt_template = config.get_prompt()
 		self.db_type = config.database.type
 		self.db_name = config.database.name
 		self.db_read_enabled = config.database.read_enabled
@@ -201,8 +202,7 @@ class ReleaseNotesGenerator:
 
 	def _process_lines(self, lines: list["ReleaseNotesLine"]) -> None:
 		"""Process all lines in parallel."""
-		prompt_template = self.prompt_path.read_text()
-		tasks: list[Callable[[], Any]] = [partial(self._process_line, line, prompt_template) for line in lines]
+		tasks: list[Callable[[], Any]] = [partial(self._process_line, line, self.prompt_template) for line in lines]
 		if tasks:
 			self.execution.execute_parallel(tasks)
 

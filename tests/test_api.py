@@ -186,8 +186,34 @@ class TestConfigurationValidation:
 		assert builder.with_openai("key") is builder
 		assert builder.with_database() is builder
 		assert builder.with_filters() is builder
+		assert builder.with_prompt("text") is builder
 		assert builder.with_prompt_file(Path("test.txt")) is builder
+		assert builder.with_prompt_preset("frappe") is builder
 		assert builder.with_force_commits() is builder
+
+	def test_prompt_options(self, tmp_path, monkeypatch):
+		"""Test that the packaged prompts work in any directory and that a prompt text wins."""
+		monkeypatch.chdir(tmp_path)
+		builder = ReleaseNotesBuilder().with_github_token("test_token").with_llm("test_key")
+
+		assert "change log" in builder.build().config.get_prompt()
+		assert "DocType" in builder.with_prompt_preset("frappe").build().config.get_prompt()
+		builder.with_prompt("prompt as text").with_prompt_file(Path("missing.txt"))
+		assert builder.build().config.get_prompt() == "prompt as text"
+
+	def test_unreadable_prompt_file_fails_before_any_request(self, tmp_path):
+		client = (
+			ReleaseNotesBuilder()
+			.with_github_token("test_token")
+			.with_llm("test_key")
+			.with_prompt_file(tmp_path / "missing.txt")
+			.build()
+		)
+
+		with patch("requests.Session.request") as mock_request, pytest.raises(FileNotFoundError, match="missing.txt"):
+			client.generate_release_notes("owner", "repo", "v1.0.0")
+
+		mock_request.assert_not_called()
 
 	def test_with_openai_alias_populates_llm_config(self):
 		"""Test that with_openai remains a working alias."""
