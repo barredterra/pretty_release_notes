@@ -201,7 +201,8 @@ def llm_server(monkeypatch):
 
 
 def _get_response(model: str = "openai:some-model", api_key: str = "test-key") -> str:
-	return get_chat_response(content="Write a summary", model=model, api_key=api_key)
+	response: str = get_chat_response(content="Write a summary", model=model, api_key=api_key)
+	return response
 
 
 @pytest.mark.usefixtures("no_backoff")
