@@ -11,7 +11,7 @@ from typing import Annotated
 import typer
 
 from .adapters.cli_progress import CLIProgressReporter
-from .core.config import ReleaseNotesConfig
+from .core.config import PromptPreset, ReleaseNotesConfig
 from .core.config_loader import TomlConfigLoader
 from .generator import IncompleteReleaseNotesError, ReleaseNotesGenerator
 from .github_client import GitHubClient
@@ -42,7 +42,12 @@ def generate(
 	no_database: Annotated[bool, typer.Option("--no-database", help="Skip cache reads and writes")] = False,
 	no_db_read: Annotated[bool, typer.Option("--no-db-read", help="Skip reading cached summaries")] = False,
 	no_db_write: Annotated[bool, typer.Option("--no-db-write", help="Skip writing new summaries to the cache")] = False,
-	prompt_path: Path | None = None,
+	prompt_path: Annotated[
+		Path | None, typer.Option("--prompt-path", help="Path to a custom prompt file. Wins over --prompt-preset")
+	] = None,
+	prompt_preset: Annotated[
+		PromptPreset | None, typer.Option("--prompt-preset", help="Built-in prompt to use for this run")
+	] = None,
 	force_use_commits: bool = False,
 	group_by_type: bool = True,
 	group_by_area: Annotated[
@@ -70,6 +75,9 @@ def generate(
 	# Override with CLI arguments
 	if owner:
 		config.github.owner = owner
+	if prompt_preset:
+		config.prompt_preset = prompt_preset
+		config.prompt_path = None  # a path from the config file must not win over the command line
 	if prompt_path:
 		config.prompt_path = prompt_path
 	if no_database:

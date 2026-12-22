@@ -8,6 +8,7 @@ from .core.config import (
 	GitHubConfig,
 	GroupingConfig,
 	LLMConfig,
+	PromptPreset,
 	ReleaseNotesConfig,
 )
 from .core.interfaces import NullProgressReporter, ProgressReporter
@@ -91,7 +92,9 @@ class ReleaseNotesBuilder:
 		self._exclude_labels = set()
 		self._exclude_authors = set()
 		self._grouping = GroupingConfig()
-		self._prompt_path = Path("prompt.txt")
+		self._prompt: str | None = None
+		self._prompt_path: Path | None = None
+		self._prompt_preset: PromptPreset = "default"
 		self._force_use_commits = False
 		self._progress_reporter = None
 
@@ -189,9 +192,19 @@ class ReleaseNotesBuilder:
 			self._grouping.repo_area_headings = repo_area_headings
 		return self
 
+	def with_prompt(self, text: str) -> "ReleaseNotesBuilder":
+		"""Set a custom prompt as text. Wins over a prompt file and a preset."""
+		self._prompt = text
+		return self
+
 	def with_prompt_file(self, path: Path) -> "ReleaseNotesBuilder":
-		"""Set custom prompt file path."""
+		"""Set custom prompt file path. Wins over a preset."""
 		self._prompt_path = path
+		return self
+
+	def with_prompt_preset(self, name: PromptPreset) -> "ReleaseNotesBuilder":
+		"""Use one of the built-in prompts: "default" or "frappe"."""
+		self._prompt_preset = name
 		return self
 
 	def with_force_commits(self, force: bool = True) -> "ReleaseNotesBuilder":
@@ -235,7 +248,9 @@ class ReleaseNotesBuilder:
 				exclude_authors=self._exclude_authors,
 			),
 			grouping=self._grouping,
+			prompt=self._prompt,
 			prompt_path=self._prompt_path,
+			prompt_preset=self._prompt_preset,
 			force_use_commits=self._force_use_commits,
 		)
 

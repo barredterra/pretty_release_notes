@@ -1,5 +1,7 @@
 """Tests for the interactive setup command."""
 
+import tomllib
+
 from pretty_release_notes.setup_command import (
 	_build_toml_content,
 	_flatten_toml,
@@ -13,6 +15,7 @@ class TestHelperFunctions:
 	def test_flatten_toml(self):
 		"""Test flattening nested TOML config."""
 		toml_config = {
+			"prompt_preset": "frappe",
 			"github": {"token": "ghp_test", "owner": "frappe"},
 			"llm": {
 				"api_key": "sk-test",
@@ -36,6 +39,7 @@ class TestHelperFunctions:
 		assert result["llm_model"] == "gpt-4"
 		assert result["reasoning_effort"] == "high"
 		assert result["max_patch_size"] == 5000
+		assert result["prompt_preset"] == "frappe"
 		assert result["db_type"] == "csv"
 		assert result["db_name"] == "test_db"
 		assert result["db_enabled"] is False
@@ -145,6 +149,7 @@ class TestHelperFunctions:
 			llm_model="gpt-4",
 			reasoning_effort="medium",
 			max_patch_size=5000,
+			prompt_preset="frappe",
 			db_type="sqlite",
 			db_name="test_db",
 			db_enabled=True,
@@ -164,6 +169,7 @@ class TestHelperFunctions:
 		assert 'model = "gpt-4"' in content
 		assert 'reasoning_effort = "medium"' in content
 		assert "max_patch_size = 5000" in content
+		assert tomllib.loads(content)["prompt_preset"] == "frappe"
 		assert "[database]" in content
 		assert 'type = "sqlite"' in content
 		assert 'name = "test_db"' in content
@@ -185,6 +191,7 @@ class TestHelperFunctions:
 			llm_model="gpt-4",
 			reasoning_effort=None,
 			max_patch_size=10000,
+			prompt_preset="default",
 			db_type="sqlite",
 			db_name="stored_lines",
 			db_enabled=False,
@@ -219,6 +226,7 @@ class TestSetupCommand:
 				"gpt-4",  # llm model
 				"high",  # reasoning effort
 				"10000",  # max patch size
+				"frappe",  # prompt preset
 				"sqlite",  # db type
 				"stored_lines",  # db name
 				"y",  # db enabled
@@ -257,6 +265,7 @@ class TestSetupCommand:
 		assert "[llm]" in content
 		assert 'api_key = "sk-test"' in content
 		assert 'reasoning_effort = "high"' in content
+		assert 'prompt_preset = "frappe"' in content
 
 	def test_setup_migrates_from_env(self, tmp_path, monkeypatch):
 		"""Test that setup command migrates from .env file."""
@@ -283,6 +292,7 @@ DEFAULT_OWNER=test_owner
 				"gpt-4",  # llm model
 				"",  # reasoning effort (blank = provider default)
 				"10000",  # max patch size
+				"frappe",  # prompt preset
 				"sqlite",  # db type
 				"stored_lines",  # db name
 				"y",  # db enabled
