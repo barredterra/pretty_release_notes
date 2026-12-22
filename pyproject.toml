@@ -30,6 +30,7 @@ dependencies = [
     "requests~=2.34",
     "python-dotenv~=1.2",
     "tenacity~=9.1",
+    "tomlkit~=0.15.0",
     "any-llm-sdk[all]~=1.40",
 ]
 
