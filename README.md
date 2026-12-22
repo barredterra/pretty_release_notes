@@ -22,7 +22,7 @@ To this:
 - **Interactive Setup** - Guided configuration with validation and migration from legacy formats
 
 > [!NOTE]
-> The default prompt is geared towards [ERPNext](https://github.com/frappe/erpnext) and the [Frappe Framework](https://github.com/frappe/frappe). If you want to use this for different projects, set your own `prompt_path` in `config.toml`.
+> The default prompt works for any project. For [ERPNext](https://github.com/frappe/erpnext) and other apps on the [Frappe Framework](https://github.com/frappe/frappe), use the `frappe` prompt preset. See [Prompt](#prompt).
 
 ## Installation
 
@@ -74,6 +74,23 @@ The configuration file uses TOML format with sections for GitHub credentials, LL
 
 You can override the config location using the `--config-path` flag.
 
+### Prompt
+
+The prompt tells the LLM how to write the sentences. Two [prompts](https://github.com/barredterra/pretty_release_notes/tree/main/pretty_release_notes/prompts) are included:
+
+- `default`: for any project.
+- `frappe`: for ERPNext and other Frappe apps. It knows about DocTypes, fields and reports.
+
+Select one in `config.toml`, or for a single run with `--prompt-preset frappe`:
+
+```toml
+prompt_preset = "frappe"
+```
+
+To use your own prompt, set `prompt_path` in `config.toml` or use `--prompt-path`. A prompt path wins over a preset, but `--prompt-preset` wins over a `prompt_path` in `config.toml`.
+
+Cached summaries do not change when you change the prompt. Use `--no-db-read` to write them again.
+
 ## Usage
 
 ### CLI
@@ -93,6 +110,9 @@ pretty-release-notes generate --config-path /path/to/config.toml erpnext v15.38.
 
 # Specify custom comparison range
 pretty-release-notes generate erpnext v15.38.4 --previous-tag v15.38.0
+
+# Use the prompt for ERPNext and Frappe apps
+pretty-release-notes generate erpnext v15.38.4 --prompt-preset frappe
 
 # Override reasoning effort for a single run
 pretty-release-notes generate erpnext v15.38.4 --reasoning-effort high
@@ -117,6 +137,8 @@ Example output:
 **Authors**: @rohitwaghchaure
 ```
 
+If the LLM fails for a change or returns an empty response, the release notes are incomplete. `generate` then shows the partial notes and the failed changes, and asks if you want to publish anyway. With `--yes`, it does not publish and exits with code 1. If you run the command again, finished summaries come from the cache. `generate` also exits with code 1 if GitHub rejects the update.
+
 ### Library Usage
 
 You can also use `pretty_release_notes` as a Python library in your own projects:
@@ -138,6 +160,7 @@ client = (
         exclude_types={"chore", "ci", "refactor"},
         exclude_labels={"skip-release-notes"},
     )
+    .with_prompt_preset("frappe")  # Optional: the default prompt works for any project
     .build()
 )
 
@@ -151,8 +174,24 @@ notes = client.generate_release_notes(
 print(notes)
 
 # Optionally update on GitHub
-client.update_github_release("frappe", "erpnext", "v15.38.4", notes)
+updated = client.update_github_release("frappe", "erpnext", "v15.38.4", notes)
+if not updated:
+    print("GitHub rejected the update")
 ```
+
+If the summary of any change fails, `generate_release_notes` raises `IncompleteReleaseNotesError`. The other summaries are finished and cached first, so a retry is cheap. The error contains the partial notes and one description for each failed change:
+
+```python
+from pretty_release_notes import IncompleteReleaseNotesError
+
+try:
+    notes = client.generate_release_notes("frappe", "erpnext", "v15.38.4")
+except IncompleteReleaseNotesError as e:
+    print(e.failed)
+    notes = e.notes  # only if you accept incomplete notes
+```
+
+Use `.with_prompt("...")` to pass your own prompt as text, for example from a database, or `.with_prompt_file(path)` to read it from a file. Text wins over a file, and a file wins over a preset.
 
 For more examples, see [`examples/library_usage.py`](https://github.com/barredterra/pretty_release_notes/blob/main/examples/library_usage.py).
 
@@ -269,6 +308,8 @@ pretty-release-notes poll
 ```
 
 The poll command uses the same config, database, and filters as `generate`. Processed releases are tracked in `~/.pretty-release-notes/processed_releases.json`.
+
+If the summary of any change fails, `poll` does not publish the release notes. The next cycle tries the release again. Finished summaries come from the cache.
 
 Some repositories publish releases that are not versions, for example rolling releases for build artifacts. GitHub generates notes for them from an unrelated previous tag, so they can contain many PRs that are not in a release. To skip them, set glob patterns for their tags:
 

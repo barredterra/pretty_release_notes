@@ -14,6 +14,7 @@ class ReleaseNotesLine:
 	change: "PullRequest | Commit | None" = None
 	is_new_contributor: bool = False
 	sentence: str | None = None
+	error: str | None = None  # why there is no summary
 
 	@property
 	def conventional_type(self) -> str | None:

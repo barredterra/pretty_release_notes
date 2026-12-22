@@ -18,6 +18,7 @@ from .core.interfaces import (
 	ProgressEvent,
 	ProgressReporter,
 )
+from .generator import IncompleteReleaseNotesError
 
 __version__ = version("pretty-release-notes")
 
@@ -25,6 +26,8 @@ __all__ = [
 	# Client classes
 	"ReleaseNotesBuilder",
 	"ReleaseNotesClient",
+	# Errors
+	"IncompleteReleaseNotesError",
 	# Configuration
 	"ReleaseNotesConfig",
 	"GitHubConfig",

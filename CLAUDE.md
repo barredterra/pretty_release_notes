@@ -8,7 +8,7 @@ This is a multi-mode Python tool that rewrites GitHub's auto-generated release n
 2. **Python Library** - Programmatic API for integration
 3. **Web Backend** - FastAPI service for web frontends or automation
 
-It is tuned for ERPNext and the Frappe Framework by default, but can be adapted to other repositories by providing a custom prompt template.
+The default prompt works for any project. The `frappe` prompt preset is tuned for ERPNext and the Frappe Framework.
 
 ## Core Functionality
 
@@ -91,7 +91,7 @@ pretty_release_notes/                 # Main package
 ├── openai_client.py                  # LLM adapter (legacy module name)
 ├── database.py                       # CSV / SQLite cache backends
 ├── ui.py                             # Rich-based CLI UI
-├── prompt.txt                        # Packaged default prompt
+├── prompts/                          # Packaged prompt presets (default.txt, frappe.txt)
 ├── py.typed                          # PEP 561 marker
 ├── core/
 │   ├── __init__.py
@@ -149,7 +149,6 @@ CLAUDE.md
 CONTRIBUTING.md
 README.md
 config.toml.example                   # Example user config
-prompt.txt                            # Root prompt file for development/reference
 pyproject.toml                        # Packaging, dependencies, tool config
 .pre-commit-config.yaml               # Pre-commit hooks
 ```
@@ -206,7 +205,7 @@ pyproject.toml                        # Packaging, dependencies, tool config
 - `with_database()`: Configure CSV/SQLite caching, with optional `no_read` / `no_write` controls
 - `with_filters()`: Configure excluded types, labels, and authors
 - `with_grouping()`: Enable and customize grouped output headings
-- `with_prompt_file()`: Override the prompt template file
+- `with_prompt()`, `with_prompt_file()`, `with_prompt_preset()`: Set the prompt as text, file or preset (in this order of precedence)
 - `with_force_commits()`: Force commit-based processing even when PR data exists
 - `with_progress_reporter()`: Attach custom progress reporting
 - `build()`: Construct a configured `ReleaseNotesClient`
@@ -235,7 +234,7 @@ pyproject.toml                        # Packaging, dependencies, tool config
 **`pretty_release_notes/main.py`** - CLI:
 - Typer app with `generate` and `setup` commands
 - Loads TOML config from `~/.pretty-release-notes/config.toml` by default
-- Allows CLI overrides for owner, prompt path, database read/write toggles, commit fallback, grouping, and config path
+- Allows CLI overrides for owner, prompt path and preset, database read/write toggles, commit fallback, grouping, and config path
 - Uses `CLIProgressReporter` to display progress and results
 - Prompts the user before writing updated release notes back to GitHub
 
@@ -371,6 +370,7 @@ The canonical LLM section is `[llm]`. The legacy `[openai]` section is still acc
 
 ```toml
 # Optional top-level settings
+# prompt_preset = "frappe"
 # prompt_path = "/absolute/path/to/custom_prompt.txt"
 # force_use_commits = false
 
@@ -407,7 +407,7 @@ group_by_type = false
 
 Notes:
 - The CLI loads this file through `TomlConfigLoader`
-- If `prompt_path` is omitted in TOML, the packaged default prompt is used
+- If `prompt_path` is omitted in TOML, the packaged prompt named by `prompt_preset` is used (`default` if unset)
 - Relative database names are stored under `~/.pretty-release-notes/`
 - The example config is in `config.toml.example`
 
@@ -483,6 +483,7 @@ CLI parameters:
 - `--no-db-write`: Skip writing new summaries to the cache
 - `--no-database`: Skip cache read and write (shorthand for both `--no-db-read` and `--no-db-write`)
 - `--prompt-path`: Use a custom prompt file
+- `--prompt-preset`: Use a packaged prompt (`default` or `frappe`)
 - `--force-use-commits`: Force commit-based generation
 - `--group-by-type`: Enable grouped output
 - `--group-by-area`: Group by area and collapse large areas (takes precedence over grouping by type)
