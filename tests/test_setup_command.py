@@ -321,6 +321,7 @@ def run_setup(monkeypatch, config_path, answers):
 
 	# Fake only the keyboard, so that rich handles defaults and empty input as in a real terminal
 	def type_answer(self, console, prompt, password, stream=None):
+		print(prompt)  # so that tests see what the user sees
 		for question, answer in answers.items():
 			if question in str(prompt):
 				unused.discard(question)
@@ -463,7 +464,7 @@ class TestUpdateExistingConfig:
 			"custom_key": "kept",
 		}
 
-	def test_preview_masks_secrets(self, tmp_path, monkeypatch, capsys):
+	def test_prompts_and_preview_mask_secrets(self, tmp_path, monkeypatch, capsys):
 		config_path = tmp_path / "config.toml"
 		config_path.write_text(EXISTING_CONFIG + '# api_key = "sk-commented"\n')
 

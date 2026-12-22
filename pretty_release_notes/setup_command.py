@@ -123,9 +123,10 @@ def setup_config(
 	# Collect configuration values
 	console.print("[bold cyan]GitHub Configuration[/bold cyan]")
 	github_token = Prompt.ask(
-		"GitHub Personal Access Token",
+		"GitHub Personal Access Token" + (" (hidden)" if existing_values.get("github_token") else ""),
 		default=existing_values.get("github_token", ""),
 		password=True,
+		show_default=False,  # password=True hides only what the user types
 	)
 	github_owner = Prompt.ask(
 		"Default Repository Owner (optional)",
@@ -134,9 +135,10 @@ def setup_config(
 
 	console.print("\n[bold cyan]LLM Configuration[/bold cyan]")
 	llm_key = Prompt.ask(
-		"LLM API Key",
+		"LLM API Key" + (" (hidden)" if existing_values.get("llm_key") else ""),
 		default=existing_values.get("llm_key", ""),
 		password=True,
+		show_default=False,  # password=True hides only what the user types
 	)
 	llm_model = Prompt.ask(
 		"Model (prefer provider:model, e.g. openai:gpt-4.1)",
