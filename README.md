@@ -123,10 +123,10 @@ Cached summaries do not change when you change the prompt. Use `--no-db-read` to
 Maintainers can define the format of the release notes in their own repository. Create `.github/pretty-release-notes.toml` on the default branch, for example:
 
 ```toml
-prompt = """
+prompt = '''
 You write release notes for the users of a web shop.
 Summarize this change in one sentence. Do not mention code.
-"""
+'''
 force_use_commits = false
 
 [filters]
@@ -156,7 +156,7 @@ The person who runs the tool controls everything else, such as the model, the AP
 
 The tool always reads the file from the default branch, also for old releases. So you can change the format and then generate the notes of an old release again. [Cached summaries](#prompt) do not change with the prompt.
 
-To tune a prompt before you put it into the file, use [`preview --prompt-path`](#tune-a-prompt).
+`preview` shows the result for one PR. To try a prompt before you merge it to the default branch, use [`preview --prompt-path`](#tune-a-prompt).
 
 ## Usage
 

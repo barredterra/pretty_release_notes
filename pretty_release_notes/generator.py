@@ -133,6 +133,7 @@ class ReleaseNotesGenerator:
 		self.exclude_authors = config.filters.exclude_authors
 		self.grouping = config.grouping
 		self.prompt_template = config.get_prompt()
+		self.has_custom_prompt = config.prompt is not None or config.prompt_path is not None
 		self.force_use_commits = config.force_use_commits
 
 	def _load_repository_config(self) -> None:
@@ -246,6 +247,7 @@ class ReleaseNotesGenerator:
 			grouping=self.grouping,
 			model_name=format_model_name(self.llm_model),
 			repo=f"{self.repository.owner}/{self.repository.name}",
+			has_custom_prompt=self.has_custom_prompt,
 		)
 		failed = release_notes.get_errors()
 		if failed:

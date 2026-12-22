@@ -122,8 +122,13 @@ class ReleaseNotes:
 		grouping: "GroupingConfig | None" = None,
 		model_name: str | None = None,
 		repo: str = "",
+		has_custom_prompt: bool = False,
 	) -> str:
-		"""Render the release notes as markdown. `repo` ("owner/repo") selects the areas for grouping by area."""
+		"""Render the release notes as markdown.
+
+		`repo` ("owner/repo") selects the areas for grouping by area. The link to the prompt is only correct
+		for built-in prompts, so `has_custom_prompt` removes it.
+		"""
 
 		def is_exluded_type(change):
 			return (
@@ -238,9 +243,10 @@ class ReleaseNotes:
 			disclaimer = f"""
 				For these release notes, we used an LLM ({model_name}) to review and summarise
 				the code changes, along with the associated issue and PR descriptions. It may
-				contain typical errors and inaccuracies. You can read the prompt
-				[here](https://github.com/barredterra/pretty_release_notes).
+				contain typical errors and inaccuracies.
 			"""
+			if not has_custom_prompt:
+				disclaimer += "You can read the prompt [here](https://github.com/barredterra/pretty_release_notes)."
 			disclaimer = " ".join(line.strip() for line in disclaimer.splitlines())
 
 			if exclude_change_labels:

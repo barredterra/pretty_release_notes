@@ -136,6 +136,18 @@ def test_grouping_precedence(github, llm, config_file, operator, maintainer, arg
 	assert [h for h in (BY_TYPE, BY_AREA, FLAT) if h in notes] == [heading]
 
 
+def test_notes_link_only_to_built_in_prompts(github, llm, config_file):
+	link = "You can read the prompt [here](https://github.com/barredterra/pretty_release_notes)."
+	assert link in _publish(github, config_file)
+
+	github.config_files["owner/repo"] = b'prompt = "Maintainer"'
+	notes = _publish(github, config_file)
+	assert "we used an LLM" in notes
+	assert "read the prompt" not in notes
+
+	assert link in _publish(github, config_file, "--prompt-preset", "frappe")
+
+
 def test_flag_wins_over_force_use_commits(github, llm, config_file):
 	github.config_files["owner/repo"] = b"force_use_commits = true"
 
