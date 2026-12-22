@@ -20,13 +20,13 @@ class CLI:
 		self.show_markdown_text(f"# {heading}")
 		self.show_markdown_text(release_notes)
 
-	def confirm_update(self) -> bool:
+	def confirm_update(self, question: str = "Update release notes?") -> bool:
 		"""Confirm if the user wants to update the release notes.
 
 		Returns:
 			bool: True if the user wants to update the release notes, False otherwise.
 		"""
-		result = typer.confirm("Update release notes?")
+		result = typer.confirm(question)
 		return bool(result)
 
 	def show_error(self, message: str) -> None:

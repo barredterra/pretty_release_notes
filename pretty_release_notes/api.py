@@ -43,6 +43,9 @@ class ReleaseNotesClient:
 
 		Returns:
 			Formatted release notes as markdown
+
+		Raises:
+			IncompleteReleaseNotesError: If the summary of any change failed
 		"""
 		generator = ReleaseNotesGenerator(self.config, self.progress_reporter)
 		generator.initialize_repository(owner, repo)
@@ -54,7 +57,7 @@ class ReleaseNotesClient:
 		repo: str,
 		tag: str,
 		notes: str,
-	) -> None:
+	) -> bool:
 		"""Update release notes on GitHub.
 
 		Args:
@@ -62,10 +65,13 @@ class ReleaseNotesClient:
 			repo: Repository name
 			tag: Git tag for the release
 			notes: New release notes content
+
+		Returns:
+			False if GitHub rejected the update with 403, True otherwise
 		"""
 		generator = ReleaseNotesGenerator(self.config, self.progress_reporter)
 		generator.initialize_repository(owner, repo)
-		generator.update_on_github(notes, tag)
+		return generator.update_on_github(notes, tag)
 
 
 class ReleaseNotesBuilder:
