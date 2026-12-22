@@ -126,9 +126,15 @@ def _run_async_in_sync(coro_factory: Callable[[], Coroutine[Any, Any, T]]) -> T:
 		return executor.submit(_run_coro_in_new_loop, coro_factory).result()
 
 
+class EmptyResponseError(ValueError):
+	"""The LLM returned no text. The next attempt often succeeds."""
+
+
 def _is_temporary_error(error: BaseException) -> bool:
 	from any_llm.exceptions import AnyLLMError, ProviderError, RateLimitError
 
+	if isinstance(error, EmptyResponseError):
+		return True
 	if not isinstance(error, AnyLLMError):
 		return False
 	if error.status_code is None:
@@ -157,7 +163,7 @@ def get_chat_response(
 	Raises:
 		AnyLLMError: If the provider API call fails permanently or after all retry attempts
 		ImportError: If the SDK of the provider is not installed
-		ValueError: If the provider API returns empty content
+		EmptyResponseError: If the provider API returns empty content after all retry attempts
 	"""
 	from any_llm import acompletion
 
@@ -190,7 +196,6 @@ def get_chat_response(
 		) from e
 
 	response_content: str | None = chat_completion.choices[0].message.content
-	if response_content is None:
-		raise ValueError("LLM API returned empty content")
-	# At this point, mypy knows response_content is str (not None)
-	return str(response_content)
+	if response_content is None or not response_content.strip():
+		raise EmptyResponseError("LLM API returned empty content")
+	return response_content

@@ -281,7 +281,7 @@ Despite the legacy module name, this file is now a generic LLM adapter.
 - Unqualified model names still default to OpenAI for backward compatibility
 - Applies OpenAI `service_tier="flex"` for supported `o3`, `o4-mini`, and selected `gpt-5*` models, and `auto` otherwise
 - `format_model_name()` produces user-facing model labels for generated notes
-- `get_chat_response()` retries temporary errors (timeouts, connection errors, 408, 409, 429, 5xx) with random exponential backoff and up to six attempts; other errors fail at once
+- `get_chat_response()` retries temporary errors (timeouts, connection errors, 408, 409, 429, 5xx, empty responses) with random exponential backoff and up to six attempts; other errors fail at once
 - `any_llm` is imported only when it is used, because the import is slow
 
 ### Data Persistence: `pretty_release_notes/database.py`

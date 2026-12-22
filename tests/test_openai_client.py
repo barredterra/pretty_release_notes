@@ -25,7 +25,7 @@ from tenacity import wait_none
 from pretty_release_notes.openai_client import format_model_name, get_chat_response
 
 
-def _mock_completion_response(content: str):
+def _mock_completion_response(content: str | None):
 	return SimpleNamespace(
 		choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
 	)
@@ -232,6 +232,14 @@ class TestRetries:
 	@patch("any_llm.acompletion")
 	def test_connection_error_is_retried(self, mock_acompletion):
 		mock_acompletion.side_effect = [ProviderError("Connection error."), _mock_completion_response("summary")]
+
+		assert _get_response() == "summary"
+		assert mock_acompletion.call_count == 2
+
+	@pytest.mark.parametrize("empty_content", [None, "", " \n"])
+	@patch("any_llm.acompletion")
+	def test_empty_response_is_retried(self, mock_acompletion, empty_content):
+		mock_acompletion.side_effect = [_mock_completion_response(empty_content), _mock_completion_response("summary")]
 
 		assert _get_response() == "summary"
 		assert mock_acompletion.call_count == 2
