@@ -45,7 +45,9 @@ pretty-release-notes setup
 This will:
 - Guide you through all configuration options with helpful prompts
 - Show sane defaults for each setting
-- Create the config file at `~/.pretty-release-notes/config.toml`
+- Create the config file at `~/.pretty-release-notes/config.toml`, or update it if it exists
+
+An update keeps your comments and all settings that `setup` does not ask for. Press Enter to keep a value. Type a space to clear it. A legacy `[openai]` section is moved to `[llm]`, without the comment lines in it.
 
 **First-time migration from .env?** Use the `--migrate-env` flag:
 ```bash
