@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from .core.config import (
+	DEFAULT_AI_NOTE,
 	DatabaseConfig,
 	FilterConfig,
 	GitHubConfig,
@@ -107,6 +108,7 @@ class ReleaseNotesBuilder:
 		self._prompt_path: Path | None = None
 		self._prompt_preset: PromptPreset = "default"
 		self._force_use_commits = False
+		self._ai_note = DEFAULT_AI_NOTE
 		self._progress_reporter = None
 
 	def with_github_token(self, token: str) -> "ReleaseNotesBuilder":
@@ -234,6 +236,11 @@ class ReleaseNotesBuilder:
 		self._force_use_commits = force
 		return self
 
+	def with_ai_note(self, text: str) -> "ReleaseNotesBuilder":
+		"""Set the text of the "AI content" section. "{model}" is the name of the model. "" removes the section."""
+		self._ai_note = text
+		return self
+
 	def with_progress_reporter(self, reporter: ProgressReporter) -> "ReleaseNotesBuilder":
 		"""Set custom progress reporter."""
 		self._progress_reporter = reporter
@@ -270,6 +277,7 @@ class ReleaseNotesBuilder:
 			prompt_path=self._prompt_path,
 			prompt_preset=self._prompt_preset,
 			force_use_commits=self._force_use_commits,
+			ai_note=self._ai_note,
 		)
 
 		return ReleaseNotesClient(config, self._progress_reporter, self._cache)

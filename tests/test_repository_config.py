@@ -9,7 +9,13 @@ import pytest
 from requests import HTTPError
 from typer.testing import CliRunner
 
-from pretty_release_notes import ProgressEvent, ProgressReporter, ReleaseNotesClient, RepositoryConfigError
+from pretty_release_notes import (
+	ProgressEvent,
+	ProgressReporter,
+	ReleaseNotesBuilder,
+	ReleaseNotesClient,
+	RepositoryConfigError,
+)
 from pretty_release_notes.core.config_loader import TomlConfigLoader
 from pretty_release_notes.main import app
 
@@ -136,16 +142,33 @@ def test_grouping_precedence(github, llm, config_file, operator, maintainer, arg
 	assert [h for h in (BY_TYPE, BY_AREA, FLAT) if h in notes] == [heading]
 
 
-def test_notes_link_only_to_built_in_prompts(github, llm, config_file):
-	link = "You can read the prompt [here](https://github.com/barredterra/pretty_release_notes)."
-	assert link in _publish(github, config_file)
-
+def test_ai_note(github, llm, config_file):
+	link = "[Pretty Release Notes](https://github.com/barredterra/pretty_release_notes)"
 	github.config_files["owner/repo"] = b'prompt = "Maintainer"'
 	notes = _publish(github, config_file)
-	assert "we used an LLM" in notes
-	assert "read the prompt" not in notes
+	assert "<summary>AI content</summary>" in notes
+	assert link in notes
+	assert "an LLM (OpenAI o3)" in notes
 
-	assert link in _publish(github, config_file, "--prompt-preset", "frappe")
+	_write_config(config_file, 'ai_note = "Operator"')
+	notes = _publish(github, config_file)
+	assert "Operator" in notes
+	assert link not in notes
+
+	github.config_files["owner/repo"] = b'ai_note = "Written by {model}. {other} {0}"'
+	notes = _publish(github, config_file)
+	assert "Written by OpenAI o3. {other} {0}" in notes
+	assert "Operator" not in notes
+
+	github.config_files["owner/repo"] = b'ai_note = ""'
+	assert "AI content" not in _publish(github, config_file)
+
+
+def test_ai_note_of_library(github, llm):
+	builder = ReleaseNotesBuilder().with_github_token("gh-token").with_llm("llm-key").with_ai_note("From {model}")
+	client = builder.with_database("sqlite", no_read=True, no_write=True).build()
+
+	assert "From OpenAI o3" in client.generate_release_notes("owner", "repo", "v1.0.0")
 
 
 def test_flag_wins_over_force_use_commits(github, llm, config_file):
@@ -255,6 +278,7 @@ INVALID_FILES = [
 	("[grouping.type_headings]\nfix = 1", "grouping.type_headings must be a table of strings"),
 	("[grouping]\nother_heading = 1", "grouping.other_heading must be a string"),
 	("prompt = 1", "prompt must be a string"),
+	("ai_note = false", "ai_note must be a string"),
 	('prompt_preset = "../secret"', "prompt_preset must be one of: default, frappe"),
 	('prompt = "text"\nprompt_preset = "frappe"', "either prompt or prompt_preset"),
 	("[grouping", "Expected ']'"),

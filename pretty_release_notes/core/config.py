@@ -203,6 +203,14 @@ def _get_preset_path(preset: PromptPreset) -> Path:
 	return package_dir / "prompts" / f"{preset}.txt"
 
 
+# "{model}" is replaced with the name of the model
+DEFAULT_AI_NOTE = (
+	"For these release notes, we used [Pretty Release Notes](https://github.com/barredterra/pretty_release_notes) "
+	"with an LLM ({model}) to review and summarise the code changes, along with the associated issue and PR "
+	"descriptions. The summaries may contain typical errors and inaccuracies."
+)
+
+
 @dataclass(init=False)
 class ReleaseNotesConfig:
 	github: GitHubConfig
@@ -214,6 +222,7 @@ class ReleaseNotesConfig:
 	force_use_commits: bool = False
 	prompt: str | None = None
 	prompt_preset: PromptPreset = "default"
+	ai_note: str = DEFAULT_AI_NOTE
 
 	def __init__(
 		self,
@@ -227,6 +236,7 @@ class ReleaseNotesConfig:
 		force_use_commits: bool = False,
 		prompt: str | None = None,
 		prompt_preset: PromptPreset = "default",
+		ai_note: str = DEFAULT_AI_NOTE,
 	):
 		if llm is not None and openai is not None and llm != openai:
 			raise ValueError("Pass either llm or openai configuration, not both")
@@ -245,6 +255,7 @@ class ReleaseNotesConfig:
 		self.prompt_path = prompt_path
 		self.prompt_preset = prompt_preset
 		self.force_use_commits = force_use_commits
+		self.ai_note = ai_note
 
 	def get_prompt(self) -> str:
 		"""Return the prompt text. `prompt` wins over `prompt_path`, which wins over `prompt_preset`."""

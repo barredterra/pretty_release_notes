@@ -27,6 +27,7 @@ _ALLOWED_SETTINGS: dict[str, Any] = {
 	"prompt": _STRING,
 	"prompt_preset": _PRESET,
 	"force_use_commits": _BOOLEAN,
+	"ai_note": _STRING,
 	"filters": {
 		"exclude_change_types": _STRING_LIST,
 		"exclude_change_labels": _STRING_LIST,
