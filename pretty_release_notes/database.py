@@ -59,20 +59,6 @@ class CSVDatabase:
 				}
 			)
 
-	def delete_sentence(self, repository: Repository, key: str) -> None:
-		with open(self.path) as f:
-			reader = DictReader(f, fieldnames=self.columns)
-			rows = [
-				row
-				for row in reader
-				if row["owner"] != repository.owner or row["repo"] != repository.name or row["pr_no"] != key
-			]
-
-		with open(self.path, "w") as f:
-			writer = DictWriter(f, self.columns)
-			writer.writeheader()
-			writer.writerows(rows)
-
 
 class SQLiteDatabase:
 	"""SQLite cache with one connection. Use it only in the thread that created it."""
@@ -100,13 +86,6 @@ class SQLiteDatabase:
 			self.connection.execute(
 				"INSERT INTO sentences (owner, repo, pr_no, sentence) VALUES (?, ?, ?, ?)",
 				(repository.owner, repository.name, key, sentence),
-			)
-
-	def delete_sentence(self, repository: Repository, key: str) -> None:
-		with self.connection:
-			self.connection.execute(
-				"DELETE FROM sentences WHERE owner = ? AND repo = ? AND pr_no = ?",
-				(repository.owner, repository.name, key),
 			)
 
 

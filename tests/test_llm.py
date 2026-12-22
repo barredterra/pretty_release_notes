@@ -20,7 +20,7 @@ from any_llm.exceptions import (
 	RateLimitError,
 )
 
-from pretty_release_notes.openai_client import format_model_name, get_chat_response
+from pretty_release_notes.llm import format_model_name, get_chat_response
 
 
 def _mock_completion_response(content: str | None):

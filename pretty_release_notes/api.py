@@ -14,7 +14,7 @@ from .core.config import (
 from .core.interfaces import NullProgressReporter, ProgressReporter
 from .database import SummaryCache
 from .generator import ReleaseNotesGenerator
-from .openai_client import DEFAULT_MODEL, ReasoningEffort
+from .llm import DEFAULT_MODEL, ReasoningEffort
 
 
 class ReleaseNotesClient:

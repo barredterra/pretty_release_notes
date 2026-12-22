@@ -14,14 +14,12 @@ from pretty_release_notes.core.config import (
 	OpenAIConfig,
 	ReleaseNotesConfig,
 )
-from pretty_release_notes.core.config_loader import DictConfigLoader, TomlConfigLoader
+from pretty_release_notes.core.config_loader import DictConfigLoader, EnvConfigLoader, TomlConfigLoader
 from pretty_release_notes.core.interfaces import (
-	CompositeProgressReporter,
 	NullProgressReporter,
 	ProgressEvent,
-	ProgressReporter,
 )
-from pretty_release_notes.openai_client import DEFAULT_MODEL
+from pretty_release_notes.llm import DEFAULT_MODEL
 
 
 class TestProgressEvent:
@@ -49,28 +47,6 @@ class TestProgressReporter:
 		event = ProgressEvent(type="info", message="Test")
 		# Should not raise any exception
 		reporter.report(event)
-
-	def test_composite_reporter_calls_all(self):
-		"""Test that composite reporter calls all sub-reporters."""
-
-		class MockReporter(ProgressReporter):
-			def __init__(self):
-				self.events = []
-
-			def report(self, event: ProgressEvent) -> None:
-				self.events.append(event)
-
-		reporter1 = MockReporter()
-		reporter2 = MockReporter()
-		composite = CompositeProgressReporter([reporter1, reporter2])
-
-		event = ProgressEvent(type="info", message="Test")
-		composite.report(event)
-
-		assert len(reporter1.events) == 1
-		assert len(reporter2.events) == 1
-		assert reporter1.events[0] == event
-		assert reporter2.events[0] == event
 
 
 class TestGitHubConfig:
@@ -292,6 +268,16 @@ class TestPrompt:
 			self._config(prompt_preset="django")
 
 
+def test_deprecated_loaders_warn_at_the_line_of_the_caller():
+	with pytest.warns(DeprecationWarning, match="Use ReleaseNotesConfig or ReleaseNotesBuilder") as dict_warnings:
+		DictConfigLoader({})
+	with pytest.warns(DeprecationWarning, match="Use TomlConfigLoader") as env_warnings:
+		EnvConfigLoader()
+
+	assert [w.filename for w in [*dict_warnings, *env_warnings]] == [__file__, __file__]
+
+
+@pytest.mark.filterwarnings("ignore:DictConfigLoader is deprecated:DeprecationWarning")
 class TestDictConfigLoader:
 	"""Test DictConfigLoader."""
 

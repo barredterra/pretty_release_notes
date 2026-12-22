@@ -215,11 +215,11 @@ repos = ["owner/repo"]
 		state_file = tmp_path / "processed_releases.json"
 
 		with (
-			patch("pretty_release_notes.main.STATE_DIR", tmp_path),
-			patch("pretty_release_notes.main.STATE_FILE", state_file),
-			patch("pretty_release_notes.main.GitHubClient", return_value=github),
-			patch("pretty_release_notes.main.ReleaseNotesGenerator") as mock_generator_class,
-			patch("pretty_release_notes.main.CLI"),
+			patch("pretty_release_notes.poll.STATE_DIR", tmp_path),
+			patch("pretty_release_notes.poll.STATE_FILE", state_file),
+			patch("pretty_release_notes.poll.GitHubClient", return_value=github),
+			patch("pretty_release_notes.poll.ReleaseNotesGenerator") as mock_generator_class,
+			patch("pretty_release_notes.poll.CLI"),
 			patch("pretty_release_notes.labeler.WRITE_DELAY", 0),
 		):
 			mock_generator = mock_generator_class.return_value

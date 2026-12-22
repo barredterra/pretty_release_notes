@@ -106,7 +106,7 @@ class FakeLLM:
 def github() -> Iterator[FakeGitHub]:
 	fake = FakeGitHub({1: "fix: first", 2: "fix: second", 3: "chore: third"})
 	with (
-		patch("pretty_release_notes.main.GitHubClient", return_value=fake),
+		patch("pretty_release_notes.poll.GitHubClient", return_value=fake),
 		patch("pretty_release_notes.generator.GitHubClient", return_value=fake),
 	):
 		yield fake
@@ -143,8 +143,8 @@ repos = ["owner/repo"]
 """
 	)
 	with (
-		patch("pretty_release_notes.main.STATE_DIR", tmp_path),
-		patch("pretty_release_notes.main.STATE_FILE", tmp_path / "state.json"),
+		patch("pretty_release_notes.poll.STATE_DIR", tmp_path),
+		patch("pretty_release_notes.poll.STATE_FILE", tmp_path / "state.json"),
 	):
 		yield path
 

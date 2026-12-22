@@ -22,14 +22,3 @@ class NullProgressReporter(ProgressReporter):
 
 	def report(self, event: ProgressEvent) -> None:
 		pass
-
-
-class CompositeProgressReporter(ProgressReporter):
-	"""Combine multiple reporters."""
-
-	def __init__(self, reporters: list[ProgressReporter]):
-		self.reporters = reporters
-
-	def report(self, event: ProgressEvent) -> None:
-		for reporter in self.reporters:
-			reporter.report(event)

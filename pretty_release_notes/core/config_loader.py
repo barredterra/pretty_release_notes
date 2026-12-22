@@ -1,5 +1,6 @@
 import os
 import tomllib
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from dataclasses import fields
@@ -8,7 +9,7 @@ from typing import Any
 
 from dotenv import dotenv_values
 
-from ..openai_client import DEFAULT_MODEL, normalize_reasoning_effort
+from ..llm import DEFAULT_MODEL, normalize_reasoning_effort
 from .config import (
 	DatabaseConfig,
 	FilterConfig,
@@ -27,9 +28,14 @@ class ConfigLoader(ABC):
 
 
 class DictConfigLoader(ConfigLoader):
-	"""Load from dictionary (for programmatic usage)."""
+	"""Load from dictionary. Deprecated: use `ReleaseNotesConfig` or `ReleaseNotesBuilder`."""
 
 	def __init__(self, config_dict: dict[str, Any]):
+		warnings.warn(
+			"DictConfigLoader is deprecated. Use ReleaseNotesConfig or ReleaseNotesBuilder instead.",
+			DeprecationWarning,
+			stacklevel=2,
+		)
 		self.config_dict = config_dict
 
 	def load(self) -> ReleaseNotesConfig:
@@ -73,9 +79,15 @@ class DictConfigLoader(ConfigLoader):
 
 
 class EnvConfigLoader(ConfigLoader):
-	"""Load from .env file (backward compatibility)."""
+	"""Load from .env file. Deprecated: use `TomlConfigLoader`."""
 
 	def __init__(self, env_path: str = ".env"):
+		warnings.warn(
+			"EnvConfigLoader is deprecated. Use TomlConfigLoader instead. "
+			"It reads GH_TOKEN and LLM_API_KEY from the environment.",
+			DeprecationWarning,
+			stacklevel=2,
+		)
 		self.env_path = env_path
 
 	def load(self) -> ReleaseNotesConfig:

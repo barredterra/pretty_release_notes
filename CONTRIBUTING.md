@@ -16,8 +16,9 @@ source env/bin/activate
 # Install in editable mode with dev dependencies
 pip install -e .[dev]
 
-# Install pre-commit hooks
-pre-commit install
+# Install pre-commit and its hooks, also for commit messages
+pip install pre-commit
+pre-commit install --hook-type pre-commit --hook-type commit-msg
 ```
 
 ## Running Tests
@@ -39,7 +40,7 @@ All tests use mocks to avoid actual API calls, making them fast and reliable. Co
 
 ## Pre-commit Hooks
 
-Pre-commit hooks run automatically on every commit. They are configured in `.pre-commit-config.yaml` and include:
+Pre-commit hooks run automatically on every commit, and in CI for each pull request. They are configured in `.pre-commit-config.yaml` and include:
 
 - **Ruff** - Linting, import sorting, and formatting (replaces Black, Flake8, isort)
 - **Mypy** - Static type checking
@@ -75,9 +76,11 @@ mypy .
 mypy pretty_release_notes/generator.py
 ```
 
+The pre-commit hook runs mypy without the dependencies of the project. If CI fails but `mypy .` passes, run `pre-commit run mypy --all-files`.
+
 ## Commit Messages
 
-This project uses [Conventional Commits](https://www.conventionalcommits.org/). A `commitlint` hook enforces this on every commit.
+This project uses [Conventional Commits](https://www.conventionalcommits.org/). A `commitlint` hook checks this on every commit. A breaking change needs a `BREAKING CHANGE:` footer that says what users must do.
 
 The format is:
 
@@ -105,6 +108,6 @@ Examples:
 feat: add grouping by conventional commit type
 fix(generator): handle missing PR patch gracefully
 docs: update configuration examples in README
-test: add thread-safety tests for SQLite database
+test: add tests for custom caches
 chore: bump ruff to v0.8.4
 ```
