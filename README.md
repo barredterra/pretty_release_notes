@@ -32,6 +32,12 @@ uv tool install pretty-release-notes
 
 This puts the `pretty-release-notes` command on your PATH. To run it once without installing, use `uvx pretty-release-notes`. Without [uv](https://docs.astral.sh/uv/), `pip install pretty-release-notes` works as well.
 
+This includes support for OpenAI and Anthropic models. Most other providers, for example Gemini and Mistral, need the `all` extra. It is much larger:
+
+```bash
+uv tool install "pretty-release-notes[all]"
+```
+
 ## Configuration
 
 ### Interactive Setup (Recommended)

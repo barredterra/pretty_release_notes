@@ -33,7 +33,7 @@ It is tuned for ERPNext and the Frappe Framework by default, but can be adapted 
   - `requests` - GitHub REST and GraphQL communication
   - `tenacity` - retry logic for LLM calls
   - `python-dotenv` - legacy `.env` loading and migration support
-  - `any-llm-sdk[all]` - provider-agnostic LLM access
+  - `any-llm-sdk[openai,anthropic]` - provider-agnostic LLM access; the `all` extra adds the packages for other providers
 - **External APIs**:
   - GitHub REST API - repositories, PRs, commits, reviews, releases
   - GitHub GraphQL API - issues closed by a PR
@@ -254,7 +254,7 @@ pyproject.toml                        # Packaging, dependencies, tool config
 
 Despite the legacy module name, this file is now a generic LLM adapter.
 
-- Uses `any_llm` / `any-llm-sdk[all]` rather than the `openai` SDK directly
+- Uses `any_llm` / `any-llm-sdk` rather than the `openai` SDK directly
 - Default model is `openai:o3`
 - Supports provider-qualified models such as `openai:gpt-5` or `anthropic:claude-sonnet-4-5`
 - Unqualified model names still default to OpenAI for backward compatibility

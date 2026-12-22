@@ -2966,7 +2966,7 @@ wheels = [
 name = "pretty-release-notes"
 source = { editable = "." }
 dependencies = [
-    { name = "any-llm-sdk", extra = ["all"] },
+    { name = "any-llm-sdk" },
     { name = "python-dotenv" },
     { name = "requests" },
     { name = "rich" },
@@ -2975,6 +2975,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+all = [
+    { name = "any-llm-sdk", extra = ["all"] },
+]
 dev = [
     { name = "mypy" },
     { name = "pytest" },
@@ -2985,19 +2988,20 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "any-llm-sdk", extras = ["all"], specifier = "~=1.40" },
+    { name = "any-llm-sdk", extras = ["all"], marker = "extra == 'all'", specifier = "~=1.40" },
+    { name = "any-llm-sdk", extras = ["anthropic", "openai"], specifier = "~=1.40" },
     { name = "mypy", marker = "extra == 'dev'", specifier = "~=2.4" },
     { name = "pytest", marker = "extra == 'dev'", specifier = "~=9.2" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = "~=7.1" },
     { name = "python-dotenv", specifier = "~=1.2" },
-    { name = "requests", specifier = "~=2.34" },
+    { name = "requests", specifier = ">=2.33,<3" },
     { name = "rich", specifier = "~=15.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "~=0.17.3" },
-    { name = "tenacity", specifier = "~=9.1" },
+    { name = "tenacity", specifier = ">=8.2.2,<10" },
     { name = "typer", specifier = "~=0.27.0" },
     { name = "types-requests", marker = "extra == 'dev'", specifier = "~=2.33.0.20261030" },
 ]
-provides-extras = ["dev"]
+provides-extras = ["all", "dev"]
 
 [[package]]
 name = "propcache"
