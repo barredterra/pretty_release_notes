@@ -34,6 +34,7 @@ The default prompt works for any project. The `frappe` prompt preset is tuned fo
   - `requests` - GitHub REST and GraphQL communication
   - `tenacity` - retry logic for LLM calls
   - `python-dotenv` - legacy `.env` loading and migration support
+  - `tomlkit` - in-place updates of the config file by `setup`
   - `any-llm-sdk[all]` - provider-agnostic LLM access
 - **Optional Web Stack**:
   - `fastapi` - REST API
@@ -243,7 +244,7 @@ pyproject.toml                        # Packaging, dependencies, tool config
 - Reads existing TOML values to prefill prompts
 - Can import legacy values from a project `.env`
 - Writes a `[llm]`-based TOML config file
-- Contains helper functions for flattening TOML, migrating `.env` values, and rendering TOML output
+- Updates an existing file in place with `tomlkit`; comments and settings it does not ask for are kept
 
 ### Core Logic: `pretty_release_notes/generator.py` - `ReleaseNotesGenerator`
 
