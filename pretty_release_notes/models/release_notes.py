@@ -120,14 +120,13 @@ class ReleaseNotes:
 		exclude_change_labels: set[str] | None = None,
 		exclude_authors: set[str] | None = None,
 		grouping: "GroupingConfig | None" = None,
-		model_name: str | None = None,
+		ai_note: str = "",
 		repo: str = "",
-		has_custom_prompt: bool = False,
 	) -> str:
 		"""Render the release notes as markdown.
 
-		`repo` ("owner/repo") selects the areas for grouping by area. The link to the prompt is only correct
-		for built-in prompts, so `has_custom_prompt` removes it.
+		`repo` ("owner/repo") selects the areas for grouping by area. Without `ai_note`, there is no "AI content"
+		section.
 		"""
 
 		def is_exluded_type(change):
@@ -239,15 +238,8 @@ class ReleaseNotes:
 		if reviewers_string:
 			lines += f"\n**Reviewers**: {reviewers_string}"
 
-		if model_name:
-			disclaimer = f"""
-				For these release notes, we used an LLM ({model_name}) to review and summarise
-				the code changes, along with the associated issue and PR descriptions. It may
-				contain typical errors and inaccuracies.
-			"""
-			if not has_custom_prompt:
-				disclaimer += "You can read the prompt [here](https://github.com/barredterra/pretty_release_notes)."
-			disclaimer = " ".join(line.strip() for line in disclaimer.splitlines())
+		if ai_note:
+			disclaimer = ai_note
 
 			if exclude_change_labels:
 				labels_string = "\n - ".join(exclude_change_labels)

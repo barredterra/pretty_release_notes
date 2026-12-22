@@ -118,6 +118,16 @@ To use your own prompt, set `prompt_path` in `config.toml` or use `--prompt-path
 
 Cached summaries do not change when you change the prompt. Use `--no-db-read` to write them again. To try a prompt first, see [Tune a Prompt](#tune-a-prompt).
 
+### AI Note
+
+The release notes end with a collapsed "AI content" section. It names the model, links to this tool and lists the excluded labels and types. To change the text, set `ai_note` in `config.toml`. `{model}` is the name of the model:
+
+```toml
+ai_note = "Written by {model} and checked by our team."
+```
+
+An empty text removes the section. In the library, use `.with_ai_note("...")`.
+
 ### Let the Repository Define the Format
 
 Maintainers can define the format of the release notes in their own repository. Create `.github/pretty-release-notes.toml` on the default branch, for example:
@@ -128,6 +138,7 @@ You write release notes for the users of a web shop.
 Summarize this change in one sentence. Do not mention code.
 '''
 force_use_commits = false
+ai_note = "Written by {model} and checked by our team."
 
 [filters]
 exclude_change_types = ["chore", "ci", "refactor", "test"]

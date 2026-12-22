@@ -2,7 +2,7 @@
 # Copy this file to ~/.pretty-release-notes/config.toml and fill in your credentials
 #
 # A repository can define its own format in .github/pretty-release-notes.toml.
-# Those settings win over the prompt, force_use_commits, [filters] and [grouping] in this file.
+# Those settings win over the prompt, force_use_commits, ai_note, [filters] and [grouping] in this file.
 
 # Built-in prompt: "default" for any project, "frappe" for ERPNext and Frappe apps
 prompt_preset = "default"
@@ -13,6 +13,10 @@ prompt_preset = "default"
 
 # Force using commits even when PRs are available (default: false)
 # force_use_commits = false
+
+# Text of the "AI content" section at the end of the release notes. "{model}" is the name of the model.
+# By default, it names the model and links to this tool. An empty text removes the section.
+# ai_note = "Written by {model}."
 
 [github]
 # GitHub personal access token (required). The environment variable GH_TOKEN wins over it.

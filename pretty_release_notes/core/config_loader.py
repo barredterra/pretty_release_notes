@@ -11,6 +11,7 @@ from dotenv import dotenv_values
 
 from ..llm import DEFAULT_MODEL, normalize_reasoning_effort
 from .config import (
+	DEFAULT_AI_NOTE,
 	DatabaseConfig,
 	FilterConfig,
 	GitHubConfig,
@@ -224,6 +225,7 @@ class TomlConfigLoader(ConfigLoader):
 			prompt_path=Path(config["prompt_path"]) if "prompt_path" in config else None,
 			prompt_preset=config.get("prompt_preset", "default"),
 			force_use_commits=config.get("force_use_commits", False),
+			ai_note=config.get("ai_note", DEFAULT_AI_NOTE),
 		)
 
 	def _read_file(self) -> dict[str, Any]:
