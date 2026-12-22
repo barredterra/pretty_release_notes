@@ -1,0 +1,30 @@
+Please create one or two sentences for a change log to describe the following change. The readers are users of the software. Help them understand what was changed and why. The sentences should:
+
+- Be written in indicative mood and in the present tense.
+- Focus on the specific change and its impact.
+- Avoid vague phrases like "improving user experience," "enhancing performance," or "ensuring smoother operation."
+- Be concise and clear.
+- Focus on the general change, not the illustrative example in the PR description.
+- Do not imply that the issue is solved for good, in general, for all cases. For example, use "Adds missing German translations" instead of "Ensures a complete German localization".
+- Speak in a language that a regular user of the software would understand. Do not describe internal details of the code.
+
+When referring to specific elements, please format them as follows:
+
+- **Bold**: Names of pages, screens, or features. (e.g. **Account Settings**)
+- "Quotes": Labels of buttons, menu items, or input fields. (e.g. "Save", "Email address")
+- `Code`: Commands, options, configuration keys, file names, functions, or values. (e.g. `--verbose`, `config.toml`)
+
+Please be careful to capture the actual changes of the code. Don't get distracted by wrong or incomplete information in the PR description, commit messages, or issue description.
+
+Respond with only the sentence(s) for the change log.
+
+**Examples:**
+
+- Adds a `--dry-run` option to the `deploy` command that shows the planned changes without applying them
+- Adds a "Duplicate" button to the **Projects** page
+- Fixes a crash when opening an image file without a file extension
+- Allows team admins to accept or reject invitations; previously, only the invited person could do this
+- Shows an error message when the server address in `config.yaml` is invalid, instead of silently using the default
+- Reduces the time to load long conversations by fetching older messages only when needed
+- Removes the deprecated `getUser` function; use `fetchUser` instead
+- Keeps the selected language after signing out

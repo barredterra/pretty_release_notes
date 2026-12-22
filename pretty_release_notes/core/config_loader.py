@@ -14,7 +14,6 @@ from .config import (
 	GroupingConfig,
 	LLMConfig,
 	ReleaseNotesConfig,
-	_get_default_prompt_path,
 )
 
 
@@ -64,9 +63,9 @@ class DictConfigLoader(ConfigLoader):
 				exclude_authors=set(self.config_dict.get("exclude_authors", [])),
 			),
 			grouping=_get_grouping_config(self.config_dict),
-			prompt_path=Path(self.config_dict["prompt_path"])
-			if "prompt_path" in self.config_dict
-			else _get_default_prompt_path(),
+			prompt=self.config_dict.get("prompt"),
+			prompt_path=Path(self.config_dict["prompt_path"]) if "prompt_path" in self.config_dict else None,
+			prompt_preset=self.config_dict.get("prompt_preset", "default"),
 			force_use_commits=self.config_dict.get("force_use_commits", False),
 		)
 
@@ -114,9 +113,7 @@ class EnvConfigLoader(ConfigLoader):
 				group_by_type=(config.get("GROUP_BY_TYPE") or "true").lower() == "true",
 			),
 			prompt_path=(
-				Path(config["PROMPT_PATH"])
-				if "PROMPT_PATH" in config and config["PROMPT_PATH"] is not None
-				else _get_default_prompt_path()
+				Path(config["PROMPT_PATH"]) if "PROMPT_PATH" in config and config["PROMPT_PATH"] is not None else None
 			),
 			force_use_commits=(config.get("FORCE_USE_COMMITS") or "false").lower() == "true",
 		)
@@ -195,7 +192,8 @@ class TomlConfigLoader(ConfigLoader):
 				exclude_authors=set(filters_config.get("exclude_authors", [])),
 			),
 			grouping=_get_grouping_config(grouping_config),
-			prompt_path=Path(config["prompt_path"]) if "prompt_path" in config else _get_default_prompt_path(),
+			prompt_path=Path(config["prompt_path"]) if "prompt_path" in config else None,
+			prompt_preset=config.get("prompt_preset", "default"),
 			force_use_commits=config.get("force_use_commits", False),
 		)
 

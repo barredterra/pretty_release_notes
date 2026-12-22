@@ -32,7 +32,7 @@ Run specific test files:
 
 ```bash
 pytest tests/test_core.py          # Core configuration tests
-pytest tests/test_execution.py     # Concurrent execution tests
+pytest tests/test_embedding.py     # Threads and custom caches
 ```
 
 All tests use mocks to avoid actual API calls, making them fast and reliable. Coverage reports are generated automatically (see `htmlcov/` after a run).

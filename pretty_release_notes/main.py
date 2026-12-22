@@ -11,9 +11,9 @@ from typing import Annotated
 import typer
 
 from .adapters.cli_progress import CLIProgressReporter
-from .core.config import ReleaseNotesConfig
+from .core.config import PromptPreset, ReleaseNotesConfig
 from .core.config_loader import TomlConfigLoader
-from .generator import ReleaseNotesGenerator
+from .generator import IncompleteReleaseNotesError, ReleaseNotesGenerator
 from .github_client import GitHubClient
 from .labeler import label_release
 from .openai_client import SUPPORTED_REASONING_EFFORTS, normalize_reasoning_effort
@@ -42,7 +42,12 @@ def generate(
 	no_database: Annotated[bool, typer.Option("--no-database", help="Skip cache reads and writes")] = False,
 	no_db_read: Annotated[bool, typer.Option("--no-db-read", help="Skip reading cached summaries")] = False,
 	no_db_write: Annotated[bool, typer.Option("--no-db-write", help="Skip writing new summaries to the cache")] = False,
-	prompt_path: Path | None = None,
+	prompt_path: Annotated[
+		Path | None, typer.Option("--prompt-path", help="Path to a custom prompt file. Wins over --prompt-preset")
+	] = None,
+	prompt_preset: Annotated[
+		PromptPreset | None, typer.Option("--prompt-preset", help="Built-in prompt to use for this run")
+	] = None,
 	force_use_commits: bool = False,
 	group_by_type: bool = True,
 	group_by_area: Annotated[
@@ -70,6 +75,9 @@ def generate(
 	# Override with CLI arguments
 	if owner:
 		config.github.owner = owner
+	if prompt_preset:
+		config.prompt_preset = prompt_preset
+		config.prompt_path = None  # a path from the config file must not win over the command line
 	if prompt_path:
 		config.prompt_path = prompt_path
 	if no_database:
@@ -98,13 +106,28 @@ def generate(
 	# Create generator with config
 	generator = ReleaseNotesGenerator(config, progress_reporter)
 	generator.initialize_repository(repo_owner, repo)
-	notes = generator.generate(tag, previous_tag_name=previous_tag)
+	incomplete_error: IncompleteReleaseNotesError | None = None
+	try:
+		notes = generator.generate(tag, previous_tag_name=previous_tag)
+	except IncompleteReleaseNotesError as e:
+		incomplete_error = e
+		notes = e.notes
+
 	cli.show_release_notes("New Release Notes", notes)
 	end_time = time.time()
 	cli.show_success(f"Generated release notes in {end_time - start_time:.2f} seconds total.")
 
-	if yes or cli.confirm_update():
-		generator.update_on_github(notes, tag)
+	if incomplete_error:
+		cli.show_error(str(incomplete_error))
+		if yes:
+			cli.show_error("The release notes were not published. Run the command again to retry.")
+			raise typer.Exit(code=1)
+		confirmed = cli.confirm_update("The release notes are incomplete. Publish anyway?")
+	else:
+		confirmed = yes or cli.confirm_update()
+
+	if confirmed and not generator.update_on_github(notes, tag):
+		raise typer.Exit(code=1)
 
 
 @app.command()

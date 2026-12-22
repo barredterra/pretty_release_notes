@@ -1,7 +1,5 @@
 """Example of using pretty_release_notes as a library."""
 
-from pathlib import Path
-
 from pretty_release_notes import ProgressEvent, ProgressReporter, ReleaseNotesBuilder
 
 
@@ -49,7 +47,7 @@ def advanced_usage():
 			exclude_labels={"skip-release-notes"},
 			exclude_authors={"dependabot[bot]", "github-actions[bot]"},
 		)
-		.with_prompt_file(Path("custom_prompt.txt"))
+		.with_prompt_preset("frappe")  # or .with_prompt("...") or .with_prompt_file(Path("custom_prompt.txt"))
 		.with_force_commits(False)
 		.with_progress_reporter(CustomProgressReporter())
 		.build()

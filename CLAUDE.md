@@ -7,7 +7,7 @@ This is a multi-mode Python tool that rewrites GitHub's auto-generated release n
 1. **CLI Tool** - Traditional command-line workflow
 2. **Python Library** - Programmatic API for integration
 
-It is tuned for ERPNext and the Frappe Framework by default, but can be adapted to other repositories by providing a custom prompt template.
+The default prompt works for any project. The `frappe` prompt preset is tuned for ERPNext and the Frappe Framework.
 
 ## Core Functionality
 
@@ -33,6 +33,7 @@ It is tuned for ERPNext and the Frappe Framework by default, but can be adapted 
   - `requests` - GitHub REST and GraphQL communication
   - `tenacity` - retry logic for LLM calls
   - `python-dotenv` - legacy `.env` loading and migration support
+  - `tomlkit` - in-place updates of the config file by `setup`
   - `any-llm-sdk[all]` - provider-agnostic LLM access
 - **External APIs**:
   - GitHub REST API - repositories, PRs, commits, reviews, releases
@@ -86,13 +87,12 @@ pretty_release_notes/                 # Main package
 ├── openai_client.py                  # LLM adapter (legacy module name)
 ├── database.py                       # CSV / SQLite cache backends
 ├── ui.py                             # Rich-based CLI UI
-├── prompt.txt                        # Packaged default prompt
+├── prompts/                          # Packaged prompt presets (default.txt, frappe.txt)
 ├── py.typed                          # PEP 561 marker
 ├── core/
 │   ├── __init__.py
 │   ├── config.py                     # Typed configuration models
 │   ├── config_loader.py              # TOML, dict, and .env loaders
-│   ├── execution.py                  # Parallel execution strategies
 │   └── interfaces.py                 # Progress interfaces and events
 ├── adapters/
 │   ├── __init__.py
@@ -114,8 +114,7 @@ tests/                                # Pytest suite
 ├── pull_request.py                   # PR fixtures
 ├── test_api.py
 ├── test_core.py
-├── test_database_threading.py
-├── test_execution.py
+├── test_embedding.py
 ├── test_models_utils.py
 ├── test_openai_client.py
 ├── test_pull_request.py
@@ -139,7 +138,6 @@ CLAUDE.md
 CONTRIBUTING.md
 README.md
 config.toml.example                   # Example user config
-prompt.txt                            # Root prompt file for development/reference
 pyproject.toml                        # Packaging, dependencies, tool config
 .pre-commit-config.yaml               # Pre-commit hooks
 ```
@@ -170,12 +168,6 @@ pyproject.toml                        # Packaging, dependencies, tool config
 - `DictConfigLoader`: Programmatic loader; supports `llm_*` keys and legacy `openai_*` fallbacks
 - `EnvConfigLoader`: Legacy `.env` loader kept for backward compatibility and migration workflows
 
-**`pretty_release_notes/core/execution.py`** - Execution strategies:
-- `ExecutionStrategy`: Abstract interface for parallel work
-- `ThreadPoolStrategy`: Default strategy used by `ReleaseNotesGenerator`
-- `ThreadingStrategy`: Older direct-threading implementation kept for compatibility
-- `SequentialStrategy`: Useful for debugging or constrained environments
-
 ### Adapters: `pretty_release_notes/adapters/`
 
 **`pretty_release_notes/adapters/cli_progress.py`** - CLI adapter:
@@ -187,16 +179,17 @@ pyproject.toml                        # Packaging, dependencies, tool config
 **`ReleaseNotesClient`** - High-level library interface:
 - `generate_release_notes()`: Generate release notes for a repo and tag
 - `update_github_release()`: Write generated notes back to GitHub
-- Accepts a `ReleaseNotesConfig` plus an optional `ProgressReporter`
+- Accepts a `ReleaseNotesConfig` plus an optional `ProgressReporter` and `SummaryCache`
 
 **`ReleaseNotesBuilder`** - Fluent builder for library usage:
 - `with_github_token()`: Set GitHub authentication
 - `with_llm()`: Primary LLM configuration method
 - `with_openai()`: Backward-compatible alias for `with_llm()`
 - `with_database()`: Configure CSV/SQLite caching, with optional `no_read` / `no_write` controls
+- `with_cache()`: Use a custom `SummaryCache` instead of a cache file
 - `with_filters()`: Configure excluded types, labels, and authors
 - `with_grouping()`: Enable and customize grouped output headings
-- `with_prompt_file()`: Override the prompt template file
+- `with_prompt()`, `with_prompt_file()`, `with_prompt_preset()`: Set the prompt as text, file or preset (in this order of precedence)
 - `with_force_commits()`: Force commit-based processing even when PR data exists
 - `with_progress_reporter()`: Attach custom progress reporting
 - `build()`: Construct a configured `ReleaseNotesClient`
@@ -214,7 +207,7 @@ pyproject.toml                        # Packaging, dependencies, tool config
 **`pretty_release_notes/main.py`** - CLI:
 - Typer app with `generate` and `setup` commands
 - Loads TOML config from `~/.pretty-release-notes/config.toml` by default
-- Allows CLI overrides for owner, prompt path, database read/write toggles, commit fallback, grouping, and config path
+- Allows CLI overrides for owner, prompt path and preset, database read/write toggles, commit fallback, grouping, and config path
 - Uses `CLIProgressReporter` to display progress and results
 - Prompts the user before writing updated release notes back to GitHub
 
@@ -223,11 +216,11 @@ pyproject.toml                        # Packaging, dependencies, tool config
 - Reads existing TOML values to prefill prompts
 - Can import legacy values from a project `.env`
 - Writes a `[llm]`-based TOML config file
-- Contains helper functions for flattening TOML, migrating `.env` values, and rendering TOML output
+- Updates an existing file in place with `tomlkit`; comments and settings it does not ask for are kept
 
 ### Core Logic: `pretty_release_notes/generator.py` - `ReleaseNotesGenerator`
 
-- Constructor accepts `ReleaseNotesConfig`, optional `ProgressReporter`, and optional `ExecutionStrategy`
+- Constructor accepts `ReleaseNotesConfig`, optional `ProgressReporter`, and optional `SummaryCache`
 - Initializes a `GitHubClient` and normalizes commonly used config fields
 - `initialize_repository()`: Loads repository metadata before generation/update operations
 - `generate()` workflow:
@@ -238,7 +231,7 @@ pyproject.toml                        # Packaging, dependencies, tool config
   - Parses lines into `ReleaseNotes`
   - Downloads PR details in parallel
   - Falls back to commit lines when forced or when PR parsing produced no usable changes
-  - Processes lines in parallel with cache lookup + LLM summarization
+  - Summarizes lines in parallel. Only GitHub and LLM requests run in worker threads; the cache and progress events stay in the calling thread
   - Loads reviewers
   - Serializes final markdown with filters, attribution, grouping, and LLM disclosure
 - `update_on_github()` updates the release body and gracefully skips 403 errors
@@ -260,17 +253,16 @@ Despite the legacy module name, this file is now a generic LLM adapter.
 - Unqualified model names still default to OpenAI for backward compatibility
 - Applies OpenAI `service_tier="flex"` for supported `o3`, `o4-mini`, and selected `gpt-5*` models, and `auto` otherwise
 - `format_model_name()` produces user-facing model labels for generated notes
-- `get_chat_response()` is wrapped in retry logic with random exponential backoff and up to six attempts
+- `get_chat_response()` retries temporary errors (timeouts, connection errors, 408, 409, 429, 5xx, empty responses) with random exponential backoff and up to six attempts; other errors fail at once
+- `any_llm` is imported only when it is used, because the import is slow
 
 ### Data Persistence: `pretty_release_notes/database.py`
 
-- `Database`: Base interface for cached sentence storage
+- `SummaryCache`: Protocol for cached sentence storage, also for custom caches
 - `CSVDatabase`: CSV-backed cache; `get_sentence` returns the latest row for a key
-- `SQLiteDatabase`: Thread-safe SQLite cache; `get_sentence` returns the latest row by `rowid`
-  - Uses thread-local connections/cursors
-  - Protects write transactions with a lock
-  - Creates the table and index lazily
-- `get_db()`: Factory that resolves relative database names into `~/.pretty-release-notes/`
+- `SQLiteDatabase`: SQLite cache with one connection, for one thread; `get_sentence` returns the latest row by `rowid`
+  - Commits each write at once, so other processes can use the same file
+- `open_db()`: Context manager, used once per `generate()`; resolves relative database names into `~/.pretty-release-notes/`
 - Absolute database paths are honored as-is
 
 ### UI: `pretty_release_notes/ui.py` - `CLI`
@@ -349,6 +341,7 @@ The canonical LLM section is `[llm]`. The legacy `[openai]` section is still acc
 
 ```toml
 # Optional top-level settings
+# prompt_preset = "frappe"
 # prompt_path = "/absolute/path/to/custom_prompt.txt"
 # force_use_commits = false
 
@@ -385,7 +378,7 @@ group_by_type = false
 
 Notes:
 - The CLI loads this file through `TomlConfigLoader`
-- If `prompt_path` is omitted in TOML, the packaged default prompt is used
+- If `prompt_path` is omitted in TOML, the packaged prompt named by `prompt_preset` is used (`default` if unset)
 - Relative database names are stored under `~/.pretty-release-notes/`
 - The example config is in `config.toml.example`
 
@@ -461,6 +454,7 @@ CLI parameters:
 - `--no-db-write`: Skip writing new summaries to the cache
 - `--no-database`: Skip cache read and write (shorthand for both `--no-db-read` and `--no-db-write`)
 - `--prompt-path`: Use a custom prompt file
+- `--prompt-preset`: Use a packaged prompt (`default` or `frappe`)
 - `--force-use-commits`: Force commit-based generation
 - `--group-by-type`: Enable grouped output
 - `--group-by-area`: Group by area and collapse large areas (takes precedence over grouping by type)
@@ -612,14 +606,14 @@ Core generation logic is kept separate from CLI and library adapters.
 ### 3. Strategy Pattern for Configuration Loading
 `TomlConfigLoader`, `DictConfigLoader`, and `EnvConfigLoader` all produce the same `ReleaseNotesConfig` shape.
 
-### 4. Strategy Pattern for Parallel Execution
-`ReleaseNotesGenerator` delegates parallel work to an `ExecutionStrategy`, making threading behavior swappable and testable.
+### 4. Worker Threads Only for Network Requests
+`ReleaseNotesGenerator` uses a thread pool for GitHub and LLM requests. Cache access and progress events run in the calling thread.
 
 ### 5. Protocol-Based Change Abstraction
 The `Change` protocol lets `PullRequest` and `Commit` participate in the same summarization pipeline.
 
 ### 6. Factory Pattern for Cache Backends
-`get_db()` returns either a CSV or SQLite backend based on configuration.
+`open_db()` opens either a CSV or SQLite backend based on configuration.
 
 ### 7. Intelligent Caching and Backport Reuse
 Summaries are cached by `get_summary_key()`, allowing direct backports to reuse the original PR summary.
@@ -636,11 +630,11 @@ Revert PRs are detected from PR body text. When both the original PR and its rev
 ### 11. Graceful Degradation
 The generator can fall back from GitHub regeneration to existing notes, from PR patches to commit messages, and from PR-based notes to raw commits when necessary.
 
-### 12. Thread-Safe SQLite Access
-SQLite writes are synchronized with a lock while each thread gets its own connection/cursor pair.
+### 12. One SQLite Connection per Run
+`generate()` opens the cache once in the calling thread and closes it afterwards.
 
 ### 13. Retry Logic with Exponential Backoff
-LLM calls are retried with randomized exponential backoff up to six attempts.
+Temporary LLM errors are retried with randomized exponential backoff up to six attempts.
 
 ### 14. Dataclass-Driven Models and Config
 Most configuration and model objects are dataclasses, which keeps construction, validation, and typing straightforward.
@@ -671,7 +665,7 @@ This codebase combines:
 - Parallel GitHub data collection
 - Filtering, grouping, backport reuse, and revert suppression
 
-It is structured for extension: new loaders, adapters, execution strategies, or storage backends can be added without reworking the core generator.
+It is structured for extension: new loaders, adapters, or storage backends can be added without reworking the core generator.
 
 ## Architecture Decisions
 
