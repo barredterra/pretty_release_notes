@@ -229,6 +229,13 @@ class ReleaseNotesGenerator:
 
 		return notes
 
+	def summarize_pr(self, pr_no: int) -> ReleaseNotesLine:
+		"""Return a line with the summary of one PR, or with the error. The cache and the filters are not used."""
+		assert self.repository is not None, "Repository must be initialized before summarizing a PR"
+		line = ReleaseNotesLine(original_line="", change=self.github.get_pr(self.repository, str(pr_no)))
+		self._summarize_line(line)
+		return line
+
 	def _get_prs_for_lines(self, lines: list["ReleaseNotesLine"]) -> None:
 		"""Download info for all PRs in parallel."""
 		with _thread_pool() as pool:

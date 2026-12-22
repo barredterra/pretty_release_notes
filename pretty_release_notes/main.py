@@ -32,6 +32,22 @@ app = typer.Typer(
 
 CONFIG_ERRORS = (OSError, ValueError)
 
+# Options of `generate` and `preview`
+PromptPathOption = Annotated[
+	Path | None, typer.Option("--prompt-path", help="Path to a custom prompt file. Wins over --prompt-preset")
+]
+PromptPresetOption = Annotated[
+	PromptPreset | None, typer.Option("--prompt-preset", help="Built-in prompt to use for this run")
+]
+ModelOption = Annotated[str | None, typer.Option("--model", help="LLM model for this run, for example openai:gpt-4.1")]
+ReasoningEffortOption = Annotated[
+	str | None,
+	typer.Option(
+		"--reasoning-effort",
+		help=f"Override reasoning effort for this run. Supported values: {', '.join(SUPPORTED_REASONING_EFFORTS)}",
+	),
+]
+
 
 @contextmanager
 def _exit_on_error(*expected: type[Exception], context: str = "") -> Iterator[None]:
@@ -58,6 +74,29 @@ def _get_owner_and_name(repo: str, owner: str | None, default_owner: str | None)
 	return repo_owner, repo_name
 
 
+def _load_config(
+	config_path: Path | None,
+	prompt_path: Path | None,
+	prompt_preset: PromptPreset | None,
+	model: str | None,
+	reasoning_effort: str | None,
+) -> ReleaseNotesConfig:
+	"""Load the config and override the prompt and LLM settings with the command line."""
+	config = TomlConfigLoader(config_path).load()
+	if prompt_preset:
+		config.prompt_preset = prompt_preset
+		config.prompt_path = None  # a path from the config file must not win over the command line
+	if prompt_path:
+		config.prompt_path = prompt_path
+	if model:
+		config.llm.model = model
+	if reasoning_effort is not None:
+		config.llm.reasoning_effort = normalize_reasoning_effort(reasoning_effort)
+
+	format_model_name(config.llm.model)  # reject an unknown provider now, not after all downloads
+	return config
+
+
 @app.callback()
 def callback():
 	"""Transform GitHub release notes with AI."""
@@ -73,12 +112,8 @@ def generate(
 	no_database: Annotated[bool, typer.Option("--no-database", help="Skip cache reads and writes")] = False,
 	no_db_read: Annotated[bool, typer.Option("--no-db-read", help="Skip reading cached summaries")] = False,
 	no_db_write: Annotated[bool, typer.Option("--no-db-write", help="Skip writing new summaries to the cache")] = False,
-	prompt_path: Annotated[
-		Path | None, typer.Option("--prompt-path", help="Path to a custom prompt file. Wins over --prompt-preset")
-	] = None,
-	prompt_preset: Annotated[
-		PromptPreset | None, typer.Option("--prompt-preset", help="Built-in prompt to use for this run")
-	] = None,
+	prompt_path: PromptPathOption = None,
+	prompt_preset: PromptPresetOption = None,
 	force_use_commits: Annotated[
 		bool | None,
 		typer.Option("--force-use-commits/--no-force-use-commits", help="Use commits even if there are PRs"),
@@ -99,14 +134,8 @@ def generate(
 	] = None,
 	yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation and update release notes on GitHub"),
 	config_path: Path | None = None,
-	model: Annotated[
-		str | None, typer.Option("--model", help="LLM model for this run, for example openai:gpt-4.1")
-	] = None,
-	reasoning_effort: str | None = typer.Option(
-		None,
-		"--reasoning-effort",
-		help=(f"Override reasoning effort for this run. Supported values: {', '.join(SUPPORTED_REASONING_EFFORTS)}"),
-	),
+	model: ModelOption = None,
+	reasoning_effort: ReasoningEffortOption = None,
 ):
 	"""Generate pretty release notes for a GitHub repository.
 
@@ -119,15 +148,10 @@ def generate(
 
 	cli = CLI()
 	with _exit_on_error(*CONFIG_ERRORS):
-		config = TomlConfigLoader(config_path).load()
+		config = _load_config(config_path, prompt_path, prompt_preset, model, reasoning_effort)
 
 		# Override with CLI arguments
 		repo_owner, repo_name = _get_owner_and_name(repo, owner, config.github.owner)
-		if prompt_preset:
-			config.prompt_preset = prompt_preset
-			config.prompt_path = None  # a path from the config file must not win over the command line
-		if prompt_path:
-			config.prompt_path = prompt_path
 		if no_database:
 			config.database.enabled = False
 		if no_db_read:
@@ -136,10 +160,6 @@ def generate(
 			config.database.write_enabled = False
 		if force_use_commits is not None:
 			config.force_use_commits = force_use_commits
-		if model:
-			config.llm.model = model
-		if reasoning_effort is not None:
-			config.llm.reasoning_effort = normalize_reasoning_effort(reasoning_effort)
 		if group_by_type is not None:
 			config.grouping.group_by_type = group_by_type
 		if group_by_type:
@@ -148,7 +168,6 @@ def generate(
 		if group_by_area is not None:
 			config.grouping.group_by_area = group_by_area
 
-		format_model_name(config.llm.model)  # reject an unknown provider now, not after all downloads
 		generator = ReleaseNotesGenerator(config, CLIProgressReporter(cli))
 
 	release = f"{repo_owner}/{repo_name} {tag}"
@@ -185,6 +204,38 @@ def generate(
 			updated = generator.update_on_github(notes, tag)
 		if not updated:
 			raise typer.Exit(code=1)
+
+
+@app.command()
+def preview(
+	repo: Annotated[str, typer.Argument(help="owner/repo, or only repo if the owner is configured")],
+	pr_number: int,
+	owner: str | None = None,
+	prompt_path: PromptPathOption = None,
+	prompt_preset: PromptPresetOption = None,
+	config_path: Path | None = None,
+	model: ModelOption = None,
+	reasoning_effort: ReasoningEffortOption = None,
+):
+	"""Print the summary of one pull request, for example to tune a prompt.
+
+	Does not use the cache or the filters, and does not change anything on GitHub.
+	"""
+	with _exit_on_error(*CONFIG_ERRORS):
+		config = _load_config(config_path, prompt_path, prompt_preset, model, reasoning_effort)
+		repo_owner, repo_name = _get_owner_and_name(repo, owner, config.github.owner)
+		generator = ReleaseNotesGenerator(config)
+
+	with _exit_on_error(RequestException, context=f"{repo_owner}/{repo_name}#{pr_number}"):
+		generator.initialize_repository(repo_owner, repo_name)
+		line = generator.summarize_pr(pr_number)
+
+	if line.error:
+		error = " ".join(line.error.split())  # messages of LLM providers can have several lines
+		typer.secho(error, fg=typer.colors.RED, err=True)
+		raise typer.Exit(code=1)
+
+	typer.echo(line.sentence)
 
 
 @app.command()

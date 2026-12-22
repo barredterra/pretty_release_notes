@@ -107,7 +107,7 @@ prompt_preset = "frappe"
 
 To use your own prompt, set `prompt_path` in `config.toml` or use `--prompt-path`. A prompt path wins over a preset, but `--prompt-preset` wins over a `prompt_path` in `config.toml`.
 
-Cached summaries do not change when you change the prompt. Use `--no-db-read` to write them again.
+Cached summaries do not change when you change the prompt. Use `--no-db-read` to write them again. To try a prompt first, see [Tune a Prompt](#tune-a-prompt).
 
 ## Usage
 
@@ -163,6 +163,17 @@ Example output:
 ```
 
 If the LLM fails for a change or returns an empty response, the release notes are incomplete. `generate` then shows the partial notes and the failed changes, and asks if you want to publish anyway. With `--yes`, it does not publish and exits with code 1. If you run the command again, finished summaries come from the cache. `generate` also exits with code 1 if GitHub rejects the update.
+
+#### Tune a Prompt
+
+`preview` prints the summary of one PR, so you can try a prompt or a model without a whole release:
+
+```bash
+pretty-release-notes preview frappe/erpnext 43706 --prompt-path my_prompt.txt
+pretty-release-notes preview frappe/erpnext 43706 --prompt-preset frappe --model anthropic:claude-sonnet-4-5
+```
+
+It asks the LLM each time. It does not read or write the cache, and it does not change anything on GitHub. The [filters](#filters) do not apply. Only the summary goes to stdout, so you can compare the results of two prompts with `diff`.
 
 #### Scripts and CI
 
