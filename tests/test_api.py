@@ -8,6 +8,7 @@ import pytest
 from pretty_release_notes.api import ReleaseNotesBuilder, ReleaseNotesClient
 from pretty_release_notes.core.config import (
 	DatabaseConfig,
+	FilterConfig,
 	GitHubConfig,
 	LLMConfig,
 	ReleaseNotesConfig,
@@ -229,18 +230,18 @@ class TestConfigurationValidation:
 		assert client.config.llm.reasoning_effort == "high"
 
 	def test_partial_filters_work(self):
-		"""Test that filters can be set partially (not all at once)."""
+		"""Test that a filter that is not set keeps its default, and an empty set disables it."""
 		client = (
 			ReleaseNotesBuilder()
 			.with_github_token("test_token")
 			.with_llm("test_key")
-			.with_filters(exclude_types={"chore"})
+			.with_filters(exclude_types={"chore"}, exclude_labels=set())
 			.build()
 		)
 
 		assert client.config.filters.exclude_change_types == {"chore"}
 		assert client.config.filters.exclude_change_labels == set()
-		assert client.config.filters.exclude_authors == set()
+		assert client.config.filters.exclude_authors == FilterConfig().exclude_authors
 
 	def test_database_defaults(self):
 		"""Test that database has sensible defaults."""

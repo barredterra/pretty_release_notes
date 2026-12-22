@@ -88,9 +88,7 @@ class ReleaseNotesBuilder:
 		self._db_name = "stored_lines"
 		self._db_read_enabled = True
 		self._db_write_enabled = True
-		self._exclude_types = set()
-		self._exclude_labels = set()
-		self._exclude_authors = set()
+		self._filters = FilterConfig()
 		self._grouping = GroupingConfig()
 		self._prompt: str | None = None
 		self._prompt_path: Path | None = None
@@ -152,13 +150,16 @@ class ReleaseNotesBuilder:
 		exclude_labels: set[str] | None = None,
 		exclude_authors: set[str] | None = None,
 	) -> "ReleaseNotesBuilder":
-		"""Set filters for excluding specific types, labels, or authors."""
-		if exclude_types:
-			self._exclude_types = exclude_types
-		if exclude_labels:
-			self._exclude_labels = exclude_labels
-		if exclude_authors:
-			self._exclude_authors = exclude_authors
+		"""Set filters for excluding specific types, labels, or authors.
+
+		A filter that is not set keeps its default. An empty set disables the filter.
+		"""
+		if exclude_types is not None:
+			self._filters.exclude_change_types = exclude_types
+		if exclude_labels is not None:
+			self._filters.exclude_change_labels = exclude_labels
+		if exclude_authors is not None:
+			self._filters.exclude_authors = exclude_authors
 		return self
 
 	def with_grouping(
@@ -242,11 +243,7 @@ class ReleaseNotesBuilder:
 				read_enabled=self._db_read_enabled,
 				write_enabled=self._db_write_enabled,
 			),
-			filters=FilterConfig(
-				exclude_change_types=self._exclude_types,
-				exclude_change_labels=self._exclude_labels,
-				exclude_authors=self._exclude_authors,
-			),
+			filters=self._filters,
 			grouping=self._grouping,
 			prompt=self._prompt,
 			prompt_path=self._prompt_path,

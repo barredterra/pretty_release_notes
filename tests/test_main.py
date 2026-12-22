@@ -132,8 +132,7 @@ class TestMainCLI:
 			)
 
 		assert result.exit_code == 1
-		assert isinstance(result.exception, ValueError)
-		assert "Invalid reasoning effort" in str(result.exception)
+		assert result.stderr.startswith("Error: Invalid reasoning effort")
 
 
 class FakeGitHub:

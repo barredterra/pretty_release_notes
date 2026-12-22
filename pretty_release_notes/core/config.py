@@ -16,6 +16,9 @@ class GitHubConfig:
 	def __post_init__(self):
 		if not self.token:
 			raise ValueError("GitHub token is required")
+		# HTTP libraries reject such a header and print its value in the error message
+		if "\n" in self.token or "\r" in self.token:
+			raise ValueError("GitHub token must not contain line breaks")
 
 
 @dataclass
@@ -28,6 +31,8 @@ class LLMConfig:
 	def __post_init__(self):
 		if not self.api_key:
 			raise ValueError("LLM API key is required")
+		if "\n" in self.api_key or "\r" in self.api_key:
+			raise ValueError("LLM API key must not contain line breaks")
 		self.reasoning_effort = normalize_reasoning_effort(self.reasoning_effort)
 
 
@@ -80,11 +85,24 @@ class DatabaseConfig:
 		self.write_enabled = value
 
 
+DEFAULT_EXCLUDE_CHANGE_TYPES = ("chore", "refactor", "ci", "style", "test")
+DEFAULT_EXCLUDE_CHANGE_LABELS = ("skip-release-notes",)
+DEFAULT_EXCLUDE_AUTHORS = (
+	"mergify[bot]",
+	"copilot-pull-request-reviewer[bot]",
+	"coderabbitai[bot]",
+	"dependabot[bot]",
+	"cursor[bot]",
+)
+
+
 @dataclass
 class FilterConfig:
-	exclude_change_types: set[str] = field(default_factory=set)
-	exclude_change_labels: set[str] = field(default_factory=set)
-	exclude_authors: set[str] = field(default_factory=set)
+	"""Changes and authors to leave out. An empty set disables a filter."""
+
+	exclude_change_types: set[str] = field(default_factory=lambda: set(DEFAULT_EXCLUDE_CHANGE_TYPES))
+	exclude_change_labels: set[str] = field(default_factory=lambda: set(DEFAULT_EXCLUDE_CHANGE_LABELS))
+	exclude_authors: set[str] = field(default_factory=lambda: set(DEFAULT_EXCLUDE_AUTHORS))
 
 
 # Keys are matched against the conventional scope and the PR labels, case-insensitive.
