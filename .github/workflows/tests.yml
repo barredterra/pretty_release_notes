@@ -2,7 +2,6 @@ name: Tests
 
 on:
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -12,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
 
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +22,58 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: pip install -e .[dev,web]
+        run: pip install -e .[dev]
 
       - name: Run tests
         run: pytest --cov=pretty_release_notes --cov-report=term-missing
+
+  test-lowest-versions:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install the lowest allowed version of each direct dependency
+        run: uv pip install --system --resolution lowest-direct -e .[dev]
+
+      - name: Run tests
+        run: pytest --no-cov
+
+  action:
+    name: GitHub Action
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The release does not exist. So the action must install and start, but it cannot call an LLM or write.
+      - name: Run the action
+        id: action
+        uses: ./
+        continue-on-error: true
+        with:
+          llm-api-key: not-a-real-key
+          tag: no-such-release
+
+      # Run the last step of the action again to see why it failed
+      - name: Check that only the release was missing
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+          LLM_API_KEY: not-a-real-key
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: no-such-release
+          PREVIOUS_TAG: ""
+          MODEL: ""
+        run: |
+          test "$OUTCOME" = "failure"
+          bash action.sh > output.txt 2>&1 || true
+          cat output.txt
+          grep "404 Client Error.*/releases/tags/no-such-release" output.txt

@@ -97,6 +97,13 @@ class TestMainCLI:
 		assert config.database.read_enabled is True
 		assert config.database.write_enabled is False
 
+	def test_generate_rejects_unknown_prompt_preset(self):
+		result = self._run_generate_with_config(self._config(), ["--prompt-preset", "django"])
+
+		assert result.exit_code == 2
+		assert "'default'" in result.output
+		assert "'frappe'" in result.output
+
 	def test_generate_rejects_invalid_reasoning_effort(self):
 		config = self._config()
 
@@ -108,8 +115,7 @@ class TestMainCLI:
 			)
 
 		assert result.exit_code == 1
-		assert isinstance(result.exception, ValueError)
-		assert "Invalid reasoning effort" in str(result.exception)
+		assert result.stderr.startswith("Error: Invalid reasoning effort")
 
 
 class FakeGitHub:
@@ -192,11 +198,11 @@ repos = ["owner/repo"]
 		state_file = tmp_path / "processed_releases.json"
 
 		with (
-			patch("pretty_release_notes.main.STATE_DIR", tmp_path),
-			patch("pretty_release_notes.main.STATE_FILE", state_file),
-			patch("pretty_release_notes.main.GitHubClient", return_value=github),
-			patch("pretty_release_notes.main.ReleaseNotesGenerator") as mock_generator_class,
-			patch("pretty_release_notes.main.CLI"),
+			patch("pretty_release_notes.poll.STATE_DIR", tmp_path),
+			patch("pretty_release_notes.poll.STATE_FILE", state_file),
+			patch("pretty_release_notes.poll.GitHubClient", return_value=github),
+			patch("pretty_release_notes.poll.ReleaseNotesGenerator") as mock_generator_class,
+			patch("pretty_release_notes.poll.CLI"),
 			patch("pretty_release_notes.labeler.WRITE_DELAY", 0),
 		):
 			mock_generator = mock_generator_class.return_value

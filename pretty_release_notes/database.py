@@ -1,32 +1,35 @@
 import sqlite3
-import threading
-from contextlib import contextmanager
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from csv import DictReader, DictWriter
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Protocol
 
-if TYPE_CHECKING:
-	from .models import Repository
+from .models.repository import Repository
 
 
-class Database:
+class SummaryCache(Protocol):
+	"""Store for generated summaries. Implement this to keep them in your own database.
+
+	All methods are called in the thread that called `generate_release_notes`.
+	"""
+
+	def get_sentence(self, repository: Repository, key: str) -> str | None:
+		"""Return the latest summary for this key, or None."""
+		...
+
+	def store_sentence(self, repository: Repository, key: str, sentence: str) -> None:
+		"""Store a new summary. `key` is a PR number or a commit SHA."""
+		...
+
+
+class CSVDatabase:
+	columns = ["owner", "repo", "pr_no", "sentence"]
+
 	def __init__(self, path: Path):
 		self.path = path
 
-	def get_sentence(self, repository: "Repository", pr_no: str) -> str | None:
-		pass
-
-	def store_sentence(self, repository: "Repository", pr_no: str, sentence: str) -> None:
-		pass
-
-	def delete_sentence(self, repository: "Repository", pr_no: str) -> None:
-		pass
-
-
-class CSVDatabase(Database):
-	columns = ["owner", "repo", "pr_no", "sentence"]
-
-	def get_sentence(self, repository: "Repository", pr_no: str) -> str | None:
+	def get_sentence(self, repository: Repository, key: str) -> str | None:
 		if not self.path.exists():
 			return None
 
@@ -34,12 +37,12 @@ class CSVDatabase(Database):
 		with open(self.path) as f:
 			reader = DictReader(f, fieldnames=self.columns)
 			for row in reader:
-				if row["owner"] == repository.owner and row["repo"] == repository.name and row["pr_no"] == pr_no:
+				if row["owner"] == repository.owner and row["repo"] == repository.name and row["pr_no"] == key:
 					sentence = row["sentence"]
 
 		return sentence
 
-	def store_sentence(self, repository: "Repository", pr_no: str, sentence: str) -> None:
+	def store_sentence(self, repository: Repository, key: str, sentence: str) -> None:
 		write_header = not self.path.exists()
 		with open(self.path, "a") as f:
 			writer = DictWriter(f, self.columns)
@@ -51,91 +54,44 @@ class CSVDatabase(Database):
 				{
 					"owner": repository.owner,
 					"repo": repository.name,
-					"pr_no": pr_no,
+					"pr_no": key,
 					"sentence": sentence,
 				}
 			)
 
-	def delete_sentence(self, repository: "Repository", pr_no: str) -> None:
-		with open(self.path) as f:
-			reader = DictReader(f, fieldnames=self.columns)
-			rows = [
-				row
-				for row in reader
-				if row["owner"] != repository.owner or row["repo"] != repository.name or row["pr_no"] != pr_no
-			]
 
-		with open(self.path, "w") as f:
-			writer = DictWriter(f, self.columns)
-			writer.writeheader()
-			writer.writerows(rows)
-
-
-class SQLiteDatabase(Database):
-	"""Thread-safe SQLite database with thread-local connections."""
+class SQLiteDatabase:
+	"""SQLite cache with one connection. Use it only in the thread that created it."""
 
 	def __init__(self, path: Path):
-		self.path = path
-		self._lock = threading.Lock()
-		self._local = threading.local()
-
-	@property
-	def connection(self):
-		"""Thread-local database connection."""
-		if not hasattr(self._local, "conn"):
-			self._local.conn = sqlite3.connect(self.path)
-			self._local.cursor = self._local.conn.cursor()
-			self._create_table()
-		return self._local.conn
-
-	@property
-	def cursor(self):
-		"""Thread-local cursor."""
-		_ = self.connection  # Ensure connection exists
-		return self._local.cursor
-
-	@contextmanager
-	def transaction(self):
-		"""Context manager for transactions with locking."""
-		with self._lock:
-			try:
-				yield self.cursor
-				self.connection.commit()
-			except Exception:
-				self.connection.rollback()
-				raise
-
-	def get_sentence(self, repository: "Repository", pr_no: str) -> str | None:
-		# Read operations don't need locking, just use thread-local connection
-		self.cursor.execute(
-			"SELECT sentence FROM sentences WHERE owner = ? AND repo = ? AND pr_no = ? ORDER BY rowid DESC LIMIT 1",
-			(repository.owner, repository.name, pr_no),
+		self.connection = sqlite3.connect(path)
+		self.connection.execute(
+			"CREATE TABLE IF NOT EXISTS sentences (owner TEXT, repo TEXT, pr_no TEXT, sentence TEXT)"
 		)
-		result = self.cursor.fetchone()
-		return result[0] if result else None
+		self.connection.execute("CREATE INDEX IF NOT EXISTS idx_owner_repo_pr_no ON sentences (owner, repo, pr_no)")
 
-	def store_sentence(self, repository: "Repository", pr_no: str, sentence: str) -> None:
-		with self.transaction():
-			self.cursor.execute(
+	def close(self) -> None:
+		self.connection.close()
+
+	def get_sentence(self, repository: Repository, key: str) -> str | None:
+		row = self.connection.execute(
+			"SELECT sentence FROM sentences WHERE owner = ? AND repo = ? AND pr_no = ? ORDER BY rowid DESC LIMIT 1",
+			(repository.owner, repository.name, key),
+		).fetchone()
+		return row[0] if row else None
+
+	def store_sentence(self, repository: Repository, key: str, sentence: str) -> None:
+		# Commit at once: other processes can use the same file, and an interrupted run keeps the summary
+		with self.connection:
+			self.connection.execute(
 				"INSERT INTO sentences (owner, repo, pr_no, sentence) VALUES (?, ?, ?, ?)",
-				(repository.owner, repository.name, pr_no, sentence),
+				(repository.owner, repository.name, key, sentence),
 			)
 
-	def delete_sentence(self, repository: "Repository", pr_no: str) -> None:
-		with self.transaction():
-			self.cursor.execute(
-				"DELETE FROM sentences WHERE owner = ? AND repo = ? AND pr_no = ?",
-				(repository.owner, repository.name, pr_no),
-			)
 
-	def _create_table(self):
-		"""Create table and index if they don't exist."""
-		self.cursor.execute("CREATE TABLE IF NOT EXISTS sentences (owner TEXT, repo TEXT, pr_no TEXT, sentence TEXT)")
-		self.cursor.execute("CREATE INDEX IF NOT EXISTS idx_owner_repo_pr_no ON sentences (owner, repo, pr_no)")
-		self.connection.commit()
-
-
-def get_db(db_type: str, db_name: str) -> Database:
+@contextmanager
+def open_db(db_type: str, db_name: str) -> Iterator[SummaryCache]:
+	"""Open the configured cache file and close it at the end of the `with` block."""
 	db_path = Path(db_name)
 
 	# If path is relative (not absolute), use ~/.pretty-release-notes/ as base directory
@@ -145,8 +101,9 @@ def get_db(db_type: str, db_name: str) -> Database:
 		db_path = base_dir / db_name
 
 	if db_type == "csv":
-		return CSVDatabase(db_path.with_suffix(".csv"))
+		yield CSVDatabase(db_path.with_suffix(".csv"))
 	elif db_type == "sqlite":
-		return SQLiteDatabase(db_path.with_suffix(".sqlite"))
+		with closing(SQLiteDatabase(db_path.with_suffix(".sqlite"))) as db:
+			yield db
 	else:
 		raise ValueError(f"Invalid database type: {db_type}")

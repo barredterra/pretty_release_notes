@@ -42,6 +42,19 @@ class GitHubClient:
 		r.raise_for_status()
 		return Repository.from_dict(r.json())
 
+	def get_file(self, repository: Repository, path: str) -> bytes | None:
+		"""Return the content of a file on the default branch, or None if it does not exist."""
+		r = self.session.get(
+			f"{repository.url}/contents/{path}",
+			headers={
+				"Accept": "application/vnd.github.raw+json",
+			},
+		)
+		if r.status_code == 404:
+			return None
+		r.raise_for_status()
+		return r.content
+
 	def get_closed_issues(self, repository: Repository, pr_no: str, first: int = 1) -> list[Issue]:
 		"""Get a list of issues (title and body) that are closed by a PR."""
 		response = self.session.post(
@@ -183,12 +196,14 @@ class GitHubClient:
 
 	def get_release(self, repository: Repository, tag: str):
 		"""Get release information from GitHub API."""
-		return self.session.get(
+		r = self.session.get(
 			f"{repository.url}/releases/tags/{tag}",
 			headers={
 				"Accept": "application/vnd.github+json",
 			},
-		).json()
+		)
+		r.raise_for_status()
+		return r.json()
 
 	def generate_release_notes(self, repository: Repository, tag: str, previous_tag_name: str | None = None):
 		"""Generate release notes for a given tag.

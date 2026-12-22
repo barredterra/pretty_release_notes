@@ -1,7 +1,7 @@
 # ADR 001: Multi-Mode Architecture with Hexagonal Design
 
 ## Status
-Accepted
+Accepted. The web adapter was removed in v3: it had no authentication, kept jobs and credentials in memory, and blocked the event loop during a job. A hosted service must be a separate app that uses the library.
 
 ## Date
 2025-10-21

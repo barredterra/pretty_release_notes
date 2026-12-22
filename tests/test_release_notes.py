@@ -803,3 +803,27 @@ def test_group_by_area_without_areas_for_repo():
 
 	assert "## General" in output
 	assert "## Stock" not in output
+
+
+def test_bots_are_not_credited():
+	def get_line(number: int, author: str, reviewer: str) -> ReleaseNotesLine:
+		pr = PullRequest(
+			github=GitHubClient("test"),
+			repository=Repository("acme", "app", "url", "html_url"),
+			id=number,
+			title="fix: something",
+			body="",
+			html_url=f"https://example.com/{number}",
+			author=author,
+		)
+		pr.reviewers = {reviewer}
+		return ReleaseNotesLine(original_line="", change=pr, sentence="Fixed something")
+
+	notes = ReleaseNotes([get_line(1, "dev", "some-app[bot]"), get_line(2, "other-app[bot]", "acme-ci")])
+
+	# An empty set does not bring them back
+	result = notes.serialize(exclude_authors=set())
+	assert "**Authors**: @dev\n" in result
+	assert result.endswith("**Reviewers**: @acme-ci")
+
+	assert "Reviewers" not in notes.serialize(exclude_authors={"acme-ci"})

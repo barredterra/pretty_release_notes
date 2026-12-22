@@ -8,12 +8,13 @@ import pytest
 from pretty_release_notes.api import ReleaseNotesBuilder, ReleaseNotesClient
 from pretty_release_notes.core.config import (
 	DatabaseConfig,
+	FilterConfig,
 	GitHubConfig,
 	LLMConfig,
 	ReleaseNotesConfig,
 )
 from pretty_release_notes.core.interfaces import ProgressEvent, ProgressReporter
-from pretty_release_notes.openai_client import DEFAULT_MODEL
+from pretty_release_notes.llm import DEFAULT_MODEL
 
 
 class TestProgressReporting:
@@ -91,7 +92,7 @@ class TestProgressReporting:
 			client.generate_release_notes("owner", "repo", "v1.0.0")
 
 			# Verify the reporter was passed to the generator
-			MockGenerator.assert_called_once_with(config, reporter)
+			MockGenerator.assert_called_once_with(config, reporter, None)
 
 	def test_silent_operation_with_null_reporter(self):
 		"""Test that silent operation works (no progress output)."""
@@ -186,8 +187,34 @@ class TestConfigurationValidation:
 		assert builder.with_openai("key") is builder
 		assert builder.with_database() is builder
 		assert builder.with_filters() is builder
+		assert builder.with_prompt("text") is builder
 		assert builder.with_prompt_file(Path("test.txt")) is builder
+		assert builder.with_prompt_preset("frappe") is builder
 		assert builder.with_force_commits() is builder
+
+	def test_prompt_options(self, tmp_path, monkeypatch):
+		"""Test that the packaged prompts work in any directory and that a prompt text wins."""
+		monkeypatch.chdir(tmp_path)
+		builder = ReleaseNotesBuilder().with_github_token("test_token").with_llm("test_key")
+
+		assert "change log" in builder.build().config.get_prompt()
+		assert "DocType" in builder.with_prompt_preset("frappe").build().config.get_prompt()
+		builder.with_prompt("prompt as text").with_prompt_file(Path("missing.txt"))
+		assert builder.build().config.get_prompt() == "prompt as text"
+
+	def test_unreadable_prompt_file_fails_before_any_request(self, tmp_path):
+		client = (
+			ReleaseNotesBuilder()
+			.with_github_token("test_token")
+			.with_llm("test_key")
+			.with_prompt_file(tmp_path / "missing.txt")
+			.build()
+		)
+
+		with patch("requests.Session.request") as mock_request, pytest.raises(FileNotFoundError, match="missing.txt"):
+			client.generate_release_notes("owner", "repo", "v1.0.0")
+
+		mock_request.assert_not_called()
 
 	def test_with_openai_alias_populates_llm_config(self):
 		"""Test that with_openai remains a working alias."""
@@ -203,18 +230,18 @@ class TestConfigurationValidation:
 		assert client.config.llm.reasoning_effort == "high"
 
 	def test_partial_filters_work(self):
-		"""Test that filters can be set partially (not all at once)."""
+		"""Test that a filter that is not set keeps its default, and an empty set disables it."""
 		client = (
 			ReleaseNotesBuilder()
 			.with_github_token("test_token")
 			.with_llm("test_key")
-			.with_filters(exclude_types={"chore"})
+			.with_filters(exclude_types={"chore"}, exclude_labels=set())
 			.build()
 		)
 
 		assert client.config.filters.exclude_change_types == {"chore"}
 		assert client.config.filters.exclude_change_labels == set()
-		assert client.config.filters.exclude_authors == set()
+		assert client.config.filters.exclude_authors == FilterConfig().exclude_authors
 
 	def test_database_defaults(self):
 		"""Test that database has sensible defaults."""

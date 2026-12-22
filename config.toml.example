@@ -1,24 +1,34 @@
 # Pretty Release Notes Configuration
 # Copy this file to ~/.pretty-release-notes/config.toml and fill in your credentials
+#
+# A repository can define its own format in .github/pretty-release-notes.toml.
+# Those settings win over the prompt, force_use_commits, ai_note, [filters] and [grouping] in this file.
+
+# Built-in prompt: "default" for any project, "frappe" for ERPNext and Frappe apps
+prompt_preset = "default"
 
 # Optional top-level settings
-# Path to custom AI prompt template (default: "prompt.txt" in current directory)
-# prompt_path = "prompt.txt"
+# Path to a custom prompt file. It wins over prompt_preset.
+# prompt_path = "/path/to/prompt.txt"
 
 # Force using commits even when PRs are available (default: false)
 # force_use_commits = false
 
+# Text of the "AI content" section at the end of the release notes. "{model}" is the name of the model.
+# By default, it names the model and links to this tool. An empty text removes the section.
+# ai_note = "Written by {model}."
+
 [github]
-# GitHub personal access token (required)
+# GitHub personal access token (required). The environment variable GH_TOKEN wins over it.
 # Create one at: https://github.com/settings/tokens
 token = ""
 
 # Default repository owner (optional)
-# If not set, must be specified via --owner flag
+# If not set, use "owner/repo" or the --owner flag on the command line
 owner = "frappe"
 
 [llm]
-# LLM provider API key (required)
+# LLM provider API key (required). The environment variable LLM_API_KEY wins over it.
 # Use the API key for the provider referenced by `model`.
 # Legacy [openai] is still accepted for backward compatibility.
 api_key = ""
@@ -46,20 +56,16 @@ name = "stored_lines"
 enabled = true
 
 [filters]
+# These are the defaults. An empty list disables a filter.
+
 # PR/commit types to exclude from release notes
 exclude_change_types = ["chore", "refactor", "ci", "style", "test"]
 
 # PR labels to exclude from release notes
 exclude_change_labels = ["skip-release-notes"]
 
-# Authors to exclude (typically bots)
-exclude_authors = [
-    "mergify[bot]",
-    "copilot-pull-request-reviewer[bot]",
-    "coderabbitai[bot]",
-    "dependabot[bot]",
-    "cursor[bot]"
-]
+# Authors and reviewers to exclude. Names that end with "[bot]" are always excluded
+exclude_authors = ["Copilot"]
 
 [poll]
 # Repositories to poll for new releases (used by `pretty-release-notes poll`)

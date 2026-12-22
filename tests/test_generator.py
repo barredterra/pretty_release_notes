@@ -65,7 +65,7 @@ def test_generator_passes_reasoning_effort_to_chat_client(tmp_path):
 	line = ReleaseNotesLine(original_line="", change=cast(Any, FakeChange()))
 
 	with patch("pretty_release_notes.generator.get_chat_response", return_value="summary") as mock_get_chat_response:
-		generator._process_line(line, "prompt template")
+		generator._process_lines([line], None)
 
 	mock_get_chat_response.assert_called_once_with(
 		content="generated prompt",
@@ -100,7 +100,7 @@ def test_generator_surfaces_underlying_error_without_pr_body(tmp_path):
 	last_attempt.set_exception(RuntimeError("quota exhausted"))
 
 	with patch("pretty_release_notes.generator.get_chat_response", side_effect=RetryError(last_attempt)):
-		generator._process_line(line, "prompt template")
+		generator._process_lines([line], None)
 
 	assert line.sentence is None
 	assert len(progress_reporter.events) == 1
@@ -138,10 +138,9 @@ def test_generator_skips_cache_read_when_read_disabled(tmp_path):
 	mock_db.get_sentence.return_value = "cached summary"
 
 	with (
-		patch("pretty_release_notes.generator.get_db", return_value=mock_db),
 		patch("pretty_release_notes.generator.get_chat_response", return_value="new summary") as mock_llm,
 	):
-		generator._process_line(line, "prompt template")
+		generator._process_lines([line], mock_db)
 
 	mock_db.get_sentence.assert_not_called()
 	mock_db.store_sentence.assert_called_once()
@@ -156,10 +155,9 @@ def test_generator_skips_cache_write_when_write_disabled(tmp_path):
 	mock_db.get_sentence.return_value = None
 
 	with (
-		patch("pretty_release_notes.generator.get_db", return_value=mock_db),
 		patch("pretty_release_notes.generator.get_chat_response", return_value="new summary") as mock_llm,
 	):
-		generator._process_line(line, "prompt template")
+		generator._process_lines([line], mock_db)
 
 	mock_db.get_sentence.assert_called_once()
 	mock_db.store_sentence.assert_not_called()
@@ -174,10 +172,9 @@ def test_generator_uses_cache_hit_without_llm_when_read_enabled(tmp_path):
 	mock_db.get_sentence.return_value = "cached summary"
 
 	with (
-		patch("pretty_release_notes.generator.get_db", return_value=mock_db),
 		patch("pretty_release_notes.generator.get_chat_response") as mock_llm,
 	):
-		generator._process_line(line, "prompt template")
+		generator._process_lines([line], mock_db)
 
 	mock_llm.assert_not_called()
 	mock_db.store_sentence.assert_not_called()
@@ -190,6 +187,7 @@ def test_generator_handles_release_without_body(tmp_path):
 	progress = CollectingProgressReporter()
 	generator.progress = progress
 	generator.github = MagicMock()
+	generator.github.get_file.return_value = None
 	generator.github.get_release.return_value = {"body": None}
 	generator.github.generate_release_notes.return_value = {"body": "## What's Changed\n"}
 

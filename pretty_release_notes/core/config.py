@@ -1,7 +1,11 @@
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal, get_args
 
-from ..openai_client import DEFAULT_MODEL, ReasoningEffort, normalize_reasoning_effort
+from ..llm import DEFAULT_MODEL, ReasoningEffort, normalize_reasoning_effort
+
+# Each preset is a file in the prompts directory
+PromptPreset = Literal["default", "frappe"]
 
 
 @dataclass
@@ -12,6 +16,9 @@ class GitHubConfig:
 	def __post_init__(self):
 		if not self.token:
 			raise ValueError("GitHub token is required")
+		# HTTP libraries reject such a header and print its value in the error message
+		if "\n" in self.token or "\r" in self.token:
+			raise ValueError("GitHub token must not contain line breaks")
 
 
 @dataclass
@@ -24,6 +31,8 @@ class LLMConfig:
 	def __post_init__(self):
 		if not self.api_key:
 			raise ValueError("LLM API key is required")
+		if "\n" in self.api_key or "\r" in self.api_key:
+			raise ValueError("LLM API key must not contain line breaks")
 		self.reasoning_effort = normalize_reasoning_effort(self.reasoning_effort)
 
 
@@ -76,11 +85,19 @@ class DatabaseConfig:
 		self.write_enabled = value
 
 
+DEFAULT_EXCLUDE_CHANGE_TYPES = ("chore", "refactor", "ci", "style", "test")
+DEFAULT_EXCLUDE_CHANGE_LABELS = ("skip-release-notes",)
+# Names with the suffix "[bot]" are always excluded. GitHub shows Copilot without it.
+DEFAULT_EXCLUDE_AUTHORS = ("Copilot",)
+
+
 @dataclass
 class FilterConfig:
-	exclude_change_types: set[str] = field(default_factory=set)
-	exclude_change_labels: set[str] = field(default_factory=set)
-	exclude_authors: set[str] = field(default_factory=set)
+	"""Changes and authors to leave out. An empty set disables a filter."""
+
+	exclude_change_types: set[str] = field(default_factory=lambda: set(DEFAULT_EXCLUDE_CHANGE_TYPES))
+	exclude_change_labels: set[str] = field(default_factory=lambda: set(DEFAULT_EXCLUDE_CHANGE_LABELS))
+	exclude_authors: set[str] = field(default_factory=lambda: set(DEFAULT_EXCLUDE_AUTHORS))
 
 
 # Keys are matched against the conventional scope and the PR labels, case-insensitive.
@@ -172,11 +189,21 @@ class GroupingConfig:
 		return self.general_heading
 
 
-def _get_default_prompt_path() -> Path:
-	"""Get the default prompt.txt path from the package directory."""
-	# Get the directory where this config.py file is located
+def _get_preset_path(preset: PromptPreset) -> Path:
+	valid_presets = get_args(PromptPreset)
+	if preset not in valid_presets:
+		raise ValueError(f"Unknown prompt preset '{preset}'. Valid presets: {', '.join(valid_presets)}")
+
 	package_dir = Path(__file__).parent.parent
-	return package_dir / "prompt.txt"
+	return package_dir / "prompts" / f"{preset}.txt"
+
+
+# "{model}" is replaced with the name of the model
+DEFAULT_AI_NOTE = (
+	"For these release notes, we used [Pretty Release Notes](https://github.com/barredterra/pretty_release_notes) "
+	"with an LLM ({model}) to review and summarise the code changes, along with the associated issue and PR "
+	"descriptions. The summaries may contain typical errors and inaccuracies."
+)
 
 
 @dataclass(init=False)
@@ -186,8 +213,11 @@ class ReleaseNotesConfig:
 	database: DatabaseConfig = field(default_factory=DatabaseConfig)
 	filters: FilterConfig = field(default_factory=FilterConfig)
 	grouping: GroupingConfig = field(default_factory=GroupingConfig)
-	prompt_path: Path = field(default_factory=_get_default_prompt_path)
+	prompt_path: Path | None = None
 	force_use_commits: bool = False
+	prompt: str | None = None
+	prompt_preset: PromptPreset = "default"
+	ai_note: str = DEFAULT_AI_NOTE
 
 	def __init__(
 		self,
@@ -199,6 +229,9 @@ class ReleaseNotesConfig:
 		grouping: GroupingConfig | None = None,
 		prompt_path: Path | None = None,
 		force_use_commits: bool = False,
+		prompt: str | None = None,
+		prompt_preset: PromptPreset = "default",
+		ai_note: str = DEFAULT_AI_NOTE,
 	):
 		if llm is not None and openai is not None and llm != openai:
 			raise ValueError("Pass either llm or openai configuration, not both")
@@ -212,8 +245,20 @@ class ReleaseNotesConfig:
 		self.database = database if database is not None else DatabaseConfig()
 		self.filters = filters if filters is not None else FilterConfig()
 		self.grouping = grouping if grouping is not None else GroupingConfig()
-		self.prompt_path = prompt_path if prompt_path is not None else _get_default_prompt_path()
+		_get_preset_path(prompt_preset)  # reject an unknown preset now, not when the prompt is read
+		self.prompt = prompt
+		self.prompt_path = prompt_path
+		self.prompt_preset = prompt_preset
 		self.force_use_commits = force_use_commits
+		self.ai_note = ai_note
+
+	def get_prompt(self) -> str:
+		"""Return the prompt text. `prompt` wins over `prompt_path`, which wins over `prompt_preset`."""
+		if self.prompt is not None:
+			return self.prompt
+
+		path = self.prompt_path or _get_preset_path(self.prompt_preset)
+		return path.read_text()
 
 	@property
 	def openai(self) -> LLMConfig:

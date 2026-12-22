@@ -1,0 +1,56 @@
+name: Pretty Release Notes
+description: Rewrite the release notes of a GitHub release into human-readable sentences, with an LLM
+
+inputs:
+  llm-api-key:
+    description: API key of the LLM provider
+    required: true
+  github-token:
+    description: "Token that can read pull requests and issues, and write contents"
+    default: ${{ github.token }}
+  repository:
+    description: "The owner/repo that contains the release. Default: the repository of the workflow"
+  tag:
+    description: "Tag of the release. Default: the release that started the workflow"
+  previous-tag:
+    description: "Tag to compare with. Default: GitHub selects it"
+  model:
+    description: "LLM as provider:model, for example openai:gpt-4.1"
+  all-providers:
+    description: Set to true to use an LLM provider other than OpenAI and Anthropic
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # Do not set python-version here: it creates a .venv in the workspace of the caller
+    - uses: astral-sh/setup-uv@v5
+      with:
+        version: "0.11.32"
+        enable-cache: false
+
+    - name: Install pretty-release-notes
+      shell: bash
+      env:
+        ALL_PROVIDERS: ${{ inputs.all-providers }}
+        # The version normally comes from git tags, but the action is downloaded without git metadata
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PRETTY_RELEASE_NOTES: "0"
+      run: |
+        # --reinstall-package: never use a cached build of another version of the code
+        options=(--frozen --no-dev --python 3.12 --reinstall-package pretty-release-notes)
+        if [ "$ALL_PROVIDERS" = "true" ]; then
+          options+=(--extra all)
+        fi
+        export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/pretty-release-notes"
+        uv sync --project "$GITHUB_ACTION_PATH" "${options[@]}"
+
+    - name: Rewrite the release notes
+      shell: bash
+      env:
+        LLM_API_KEY: ${{ inputs.llm-api-key }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPOSITORY: ${{ inputs.repository || github.repository }}
+        TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        PREVIOUS_TAG: ${{ inputs.previous-tag }}
+        MODEL: ${{ inputs.model }}
+      run: bash "$GITHUB_ACTION_PATH/action.sh"

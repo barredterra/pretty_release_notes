@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from ._utils import CONVENTIONAL_TYPE_ORDER
 from .area_sections import AreaSections
+from .commit import Commit
 from .pull_request import PullRequest
 from .release_notes_line import ReleaseNotesLine
 
@@ -73,6 +74,30 @@ class ReleaseNotes:
 
 		return reverted_numbers
 
+	def _is_reverted_or_revert(self, change: PullRequest | Commit, reverted_pr_numbers: set[str]) -> bool:
+		"""Check if this change is either a revert or has been reverted."""
+		if not isinstance(change, PullRequest):
+			return False
+
+		# If this PR is a revert and the original is in this release, exclude both
+		if change.is_revert and change.reverted_pr_number in reverted_pr_numbers:
+			return True
+
+		# If this PR has been reverted in this release, exclude it
+		return str(change.id) in reverted_pr_numbers
+
+	def get_errors(self) -> list[str]:
+		"""Return the errors of all changes that need a summary but have none.
+
+		Reverted PRs and their reverts are not in the output, so they do not need a summary.
+		"""
+		reverted_pr_numbers = self._get_reverted_pr_numbers()
+		return [
+			line.error
+			for line in self.lines
+			if line.change and line.error and not self._is_reverted_or_revert(line.change, reverted_pr_numbers)
+		]
+
 	def _get_footer_sections(self) -> list[str]:
 		"""New contributors and the "**Full Changelog**: .../compare/A...B" line for grouped output.
 
@@ -95,10 +120,14 @@ class ReleaseNotes:
 		exclude_change_labels: set[str] | None = None,
 		exclude_authors: set[str] | None = None,
 		grouping: "GroupingConfig | None" = None,
-		model_name: str | None = None,
+		ai_note: str = "",
 		repo: str = "",
 	) -> str:
-		"""Render the release notes as markdown. `repo` ("owner/repo") selects the areas for grouping by area."""
+		"""Render the release notes as markdown.
+
+		`repo` ("owner/repo") selects the areas for grouping by area. Without `ai_note`, there is no "AI content"
+		section.
+		"""
 
 		def is_exluded_type(change):
 			return (
@@ -111,26 +140,18 @@ class ReleaseNotes:
 		# Build a set of PR numbers that should be excluded due to reverts
 		reverted_pr_numbers = self._get_reverted_pr_numbers()
 
-		def is_reverted_or_revert(change):
-			"""Check if this change is either a revert or has been reverted."""
-			if not hasattr(change, "is_revert"):
-				return False
-
-			# If this PR is a revert and the original is in this release, exclude both
-			if change.is_revert and change.reverted_pr_number in reverted_pr_numbers:
-				return True
-
-			# If this PR has been reverted in this release, exclude it
-			if str(change.id) in reverted_pr_numbers:
-				return True
-
-			return False
-
 		if exclude_authors is None:
 			exclude_authors = set()
 
+		def is_credited(login: str) -> bool:
+			return login not in exclude_authors and not login.endswith("[bot]")
+
 		def is_filtered(change):
-			return is_exluded_type(change) or has_excluded_label(change) or is_reverted_or_revert(change)
+			return (
+				is_exluded_type(change)
+				or has_excluded_label(change)
+				or self._is_reverted_or_revert(change, reverted_pr_numbers)
+			)
 
 		# Build output - grouped by area, grouped by type, or flat
 		if grouping and grouping.group_by_area:
@@ -209,25 +230,17 @@ class ReleaseNotes:
 			# Original flat list logic
 			lines = "\n".join(str(line) for line in self.lines if not line.change or not is_filtered(line.change))
 
-		authors_string = ", ".join(f"@{author}" for author in self.authors if author not in exclude_authors)
+		authors_string = ", ".join(f"@{author}" for author in self.authors if is_credited(author))
 
-		reviewers_string = ", ".join(
-			f"@{reviewer}" for reviewer in self.get_reviewers() if reviewer not in exclude_authors
-		)
+		reviewers_string = ", ".join(f"@{reviewer}" for reviewer in self.get_reviewers() if is_credited(reviewer))
 
 		if authors_string:
 			lines += f"\n**Authors**: {authors_string}"
 		if reviewers_string:
 			lines += f"\n**Reviewers**: {reviewers_string}"
 
-		if model_name:
-			disclaimer = f"""
-				For these release notes, we used an LLM ({model_name}) to review and summarise
-				the code changes, along with the associated issue and PR descriptions. It may
-				contain typical errors and inaccuracies. You can read the prompt
-				[here](https://github.com/barredterra/pretty_release_notes).
-			"""
-			disclaimer = " ".join(line.strip() for line in disclaimer.splitlines())
+		if ai_note:
+			disclaimer = ai_note
 
 			if exclude_change_labels:
 				labels_string = "\n - ".join(exclude_change_labels)

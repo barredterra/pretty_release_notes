@@ -1,6 +1,22 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import typer
 from rich.console import Console
 from rich.markdown import Markdown
+
+CONFIG_ERRORS = (OSError, ValueError)
+
+
+@contextmanager
+def exit_on_error(*expected: type[Exception], context: str = "") -> Iterator[None]:
+	"""Print an expected error as one line and exit with code 1. Other errors keep their traceback."""
+	try:
+		yield
+	except expected as e:
+		prefix = f"Error for {context}" if context else "Error"
+		typer.secho(f"{prefix}: {e}", fg=typer.colors.RED, err=True)
+		raise typer.Exit(code=1) from None
 
 
 class CLI:
@@ -20,13 +36,13 @@ class CLI:
 		self.show_markdown_text(f"# {heading}")
 		self.show_markdown_text(release_notes)
 
-	def confirm_update(self) -> bool:
+	def confirm_update(self, question: str = "Update release notes?") -> bool:
 		"""Confirm if the user wants to update the release notes.
 
 		Returns:
 			bool: True if the user wants to update the release notes, False otherwise.
 		"""
-		result = typer.confirm("Update release notes?")
+		result = typer.confirm(question)
 		return bool(result)
 
 	def show_error(self, message: str) -> None:
