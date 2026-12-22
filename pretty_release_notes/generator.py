@@ -60,6 +60,24 @@ def _describe_change(change: object) -> str:
 	return type(change).__name__
 
 
+class IncompleteReleaseNotesError(Exception):
+	"""Some changes have no summary, because the LLM failed or returned an empty response.
+
+	Attributes:
+		notes: The partial release notes. A failed PR keeps its original line, a failed commit is missing.
+		failed: One description for each failed change.
+	"""
+
+	def __init__(self, notes: str, failed: list[str]):
+		super().__init__(notes, failed)
+		self.notes = notes
+		self.failed = failed
+
+	def __str__(self) -> str:
+		count = f"{len(self.failed)} change{'s' if len(self.failed) > 1 else ''}"
+		return "\n- ".join([f"Could not summarize {count}:", *self.failed])
+
+
 class ReleaseNotesGenerator:
 	def __init__(
 		self,
@@ -98,6 +116,9 @@ class ReleaseNotesGenerator:
 		Args:
 			tag: Git tag for the release
 			previous_tag_name: Optional previous tag to use as starting point
+
+		Raises:
+			IncompleteReleaseNotesError: If the summary of any change failed. The other summaries are cached.
 		"""
 		assert self.repository is not None, "Repository must be initialized before generating release notes"
 		release = self._get_release(tag)
@@ -175,7 +196,7 @@ class ReleaseNotesGenerator:
 			)
 		)
 
-		return release_notes.serialize(
+		notes = release_notes.serialize(
 			self.exclude_change_types,
 			self.exclude_change_labels,
 			self.exclude_authors,
@@ -183,6 +204,11 @@ class ReleaseNotesGenerator:
 			model_name=format_model_name(self.llm_model),
 			repo=f"{self.repository.owner}/{self.repository.name}",
 		)
+		failed = release_notes.get_errors()
+		if failed:
+			raise IncompleteReleaseNotesError(notes, failed)
+
+		return notes
 
 	def _get_prs_for_lines(self, lines: list["ReleaseNotesLine"]) -> None:
 		"""Download info for all PRs in parallel."""
@@ -293,18 +319,17 @@ class ReleaseNotesGenerator:
 				api_key=self.llm_api_key,
 				reasoning_effort=self.reasoning_effort,
 			)
+			change_summary = change_summary.strip().lstrip(" -")
+			if not change_summary:
+				raise ValueError("LLM API returned an empty response")
 		except Exception as e:
-			error_msg = (
+			line.error = (
 				f"LLM API error ({format_model_name(self.llm_model)}) "
 				f"for {_describe_change(line.change)}: {_format_error(e)}"
 			)
-			self.progress.report(ProgressEvent(type="error", message=error_msg))
+			self.progress.report(ProgressEvent(type="error", message=line.error))
 			return
 
-		if not change_summary:
-			return
-
-		change_summary = change_summary.lstrip(" -")
 		if db and self.db_write_enabled:
 			db.store_sentence(self.repository, change_id, change_summary)
 		line.sentence = change_summary
