@@ -197,6 +197,43 @@ Use `.with_prompt("...")` to pass your own prompt as text, for example from a da
 
 For more examples, see [`examples/library_usage.py`](https://github.com/barredterra/pretty_release_notes/blob/main/examples/library_usage.py).
 
+#### Use in an App
+
+By default, summaries are cached in a SQLite file in the home directory. Everything that runs as the same OS user shares this file. On a server with several tenants, give each tenant its own cache.
+
+To store the summaries in the database of your app, pass an object with these two methods:
+
+```python
+from pretty_release_notes import ReleaseNotesBuilder, Repository
+
+
+class AppCache:
+    def get_sentence(self, repository: Repository, key: str) -> str | None:
+        """Return the stored summary, or None."""
+        return db.get_value("summaries", owner=repository.owner, repo=repository.name, key=key)
+
+    def store_sentence(self, repository: Repository, key: str, sentence: str) -> None:
+        """Store a new summary, or replace the old one."""
+        db.set_value("summaries", sentence, owner=repository.owner, repo=repository.name, key=key)
+        db.commit()
+
+
+client = (
+    ReleaseNotesBuilder()
+    .with_github_token("ghp_your_token")
+    .with_llm("sk_your_key")
+    .with_cache(AppCache())
+    .with_progress_reporter(reporter)  # Optional: a subclass of `ProgressReporter`
+    .build()
+)
+```
+
+- `db` is a placeholder for the database API of your app. `key` is a PR number or a commit SHA.
+- The cache and the progress reporter are called in the thread that calls `generate_release_notes`, while the work is in progress. They can use database connections and other thread-local state. Only GitHub and LLM requests run in other threads.
+- `store_sentence` is called as soon as a summary is ready. Commit there. Then finished summaries are kept if another change fails or the run is interrupted.
+- If the cache or the progress reporter raises an exception, the run stops. LLM requests that have not started are cancelled. The run waits for those that have started.
+- `no_read` and `no_write` of `with_database` also apply to your cache.
+
 ### Web API
 
 The tool can also be run as a REST API server for integration with web frontends.

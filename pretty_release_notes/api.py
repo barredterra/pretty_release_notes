@@ -12,20 +12,31 @@ from .core.config import (
 	ReleaseNotesConfig,
 )
 from .core.interfaces import NullProgressReporter, ProgressReporter
+from .database import SummaryCache
 from .generator import ReleaseNotesGenerator
 from .openai_client import DEFAULT_MODEL, ReasoningEffort
 
 
 class ReleaseNotesClient:
-	"""High-level client for generating release notes."""
+	"""High-level client for generating release notes.
+
+	Args:
+		config: Configuration
+		progress_reporter: Receives progress events
+		cache: Stores the summaries. Default: the CSV or SQLite file from the configuration
+
+	The progress reporter and the cache are always called in the thread that calls the client.
+	"""
 
 	def __init__(
 		self,
 		config: ReleaseNotesConfig,
 		progress_reporter: ProgressReporter | None = None,
+		cache: SummaryCache | None = None,
 	):
 		self.config = config
 		self.progress_reporter = progress_reporter or NullProgressReporter()
+		self.cache = cache
 
 	def generate_release_notes(
 		self,
@@ -48,7 +59,7 @@ class ReleaseNotesClient:
 		Raises:
 			IncompleteReleaseNotesError: If the summary of any change failed
 		"""
-		generator = ReleaseNotesGenerator(self.config, self.progress_reporter)
+		generator = ReleaseNotesGenerator(self.config, self.progress_reporter, self.cache)
 		generator.initialize_repository(owner, repo)
 		return generator.generate(tag, previous_tag_name)
 
@@ -88,6 +99,7 @@ class ReleaseNotesBuilder:
 		self._db_name = "stored_lines"
 		self._db_read_enabled = True
 		self._db_write_enabled = True
+		self._cache: SummaryCache | None = None
 		self._exclude_types = set()
 		self._exclude_labels = set()
 		self._exclude_authors = set()
@@ -144,6 +156,14 @@ class ReleaseNotesBuilder:
 		self._db_name = db_name
 		self._db_read_enabled = not no_read
 		self._db_write_enabled = not no_write
+		return self
+
+	def with_cache(self, cache: SummaryCache) -> "ReleaseNotesBuilder":
+		"""Store summaries in your own cache instead of a CSV or SQLite file.
+
+		`no_read` and `no_write` of with_database() also apply to this cache.
+		"""
+		self._cache = cache
 		return self
 
 	def with_filters(
@@ -254,4 +274,4 @@ class ReleaseNotesBuilder:
 			force_use_commits=self._force_use_commits,
 		)
 
-		return ReleaseNotesClient(config, self._progress_reporter)
+		return ReleaseNotesClient(config, self._progress_reporter, self._cache)
