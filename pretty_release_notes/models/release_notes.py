@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from ._utils import CONVENTIONAL_TYPE_ORDER
 from .area_sections import AreaSections
+from .commit import Commit
 from .pull_request import PullRequest
 from .release_notes_line import ReleaseNotesLine
 
@@ -73,6 +74,30 @@ class ReleaseNotes:
 
 		return reverted_numbers
 
+	def _is_reverted_or_revert(self, change: PullRequest | Commit, reverted_pr_numbers: set[str]) -> bool:
+		"""Check if this change is either a revert or has been reverted."""
+		if not isinstance(change, PullRequest):
+			return False
+
+		# If this PR is a revert and the original is in this release, exclude both
+		if change.is_revert and change.reverted_pr_number in reverted_pr_numbers:
+			return True
+
+		# If this PR has been reverted in this release, exclude it
+		return str(change.id) in reverted_pr_numbers
+
+	def get_errors(self) -> list[str]:
+		"""Return the errors of all changes that need a summary but have none.
+
+		Reverted PRs and their reverts are not in the output, so they do not need a summary.
+		"""
+		reverted_pr_numbers = self._get_reverted_pr_numbers()
+		return [
+			line.error
+			for line in self.lines
+			if line.change and line.error and not self._is_reverted_or_revert(line.change, reverted_pr_numbers)
+		]
+
 	def _get_footer_sections(self) -> list[str]:
 		"""New contributors and the "**Full Changelog**: .../compare/A...B" line for grouped output.
 
@@ -111,26 +136,15 @@ class ReleaseNotes:
 		# Build a set of PR numbers that should be excluded due to reverts
 		reverted_pr_numbers = self._get_reverted_pr_numbers()
 
-		def is_reverted_or_revert(change):
-			"""Check if this change is either a revert or has been reverted."""
-			if not hasattr(change, "is_revert"):
-				return False
-
-			# If this PR is a revert and the original is in this release, exclude both
-			if change.is_revert and change.reverted_pr_number in reverted_pr_numbers:
-				return True
-
-			# If this PR has been reverted in this release, exclude it
-			if str(change.id) in reverted_pr_numbers:
-				return True
-
-			return False
-
 		if exclude_authors is None:
 			exclude_authors = set()
 
 		def is_filtered(change):
-			return is_exluded_type(change) or has_excluded_label(change) or is_reverted_or_revert(change)
+			return (
+				is_exluded_type(change)
+				or has_excluded_label(change)
+				or self._is_reverted_or_revert(change, reverted_pr_numbers)
+			)
 
 		# Build output - grouped by area, grouped by type, or flat
 		if grouping and grouping.group_by_area:

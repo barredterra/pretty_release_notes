@@ -1,9 +1,12 @@
 # Pretty Release Notes Configuration
 # Copy this file to ~/.pretty-release-notes/config.toml and fill in your credentials
 
+# Built-in prompt: "default" for any project, "frappe" for ERPNext and Frappe apps
+prompt_preset = "default"
+
 # Optional top-level settings
-# Path to custom AI prompt template (default: "prompt.txt" in current directory)
-# prompt_path = "prompt.txt"
+# Path to a custom prompt file. It wins over prompt_preset.
+# prompt_path = "/path/to/prompt.txt"
 
 # Force using commits even when PRs are available (default: false)
 # force_use_commits = false

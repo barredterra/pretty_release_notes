@@ -18,6 +18,9 @@ from .core.interfaces import (
 	ProgressEvent,
 	ProgressReporter,
 )
+from .database import SummaryCache
+from .generator import IncompleteReleaseNotesError
+from .models import Repository
 
 __version__ = version("pretty-release-notes")
 
@@ -25,6 +28,8 @@ __all__ = [
 	# Client classes
 	"ReleaseNotesBuilder",
 	"ReleaseNotesClient",
+	# Errors
+	"IncompleteReleaseNotesError",
 	# Configuration
 	"ReleaseNotesConfig",
 	"GitHubConfig",
@@ -32,6 +37,9 @@ __all__ = [
 	"OpenAIConfig",
 	"DatabaseConfig",
 	"FilterConfig",
+	# Custom cache
+	"SummaryCache",
+	"Repository",
 	# Progress reporting
 	"ProgressReporter",
 	"ProgressEvent",

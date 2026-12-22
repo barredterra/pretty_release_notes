@@ -183,12 +183,14 @@ class GitHubClient:
 
 	def get_release(self, repository: Repository, tag: str):
 		"""Get release information from GitHub API."""
-		return self.session.get(
+		r = self.session.get(
 			f"{repository.url}/releases/tags/{tag}",
 			headers={
 				"Accept": "application/vnd.github+json",
 			},
-		).json()
+		)
+		r.raise_for_status()
+		return r.json()
 
 	def generate_release_notes(self, repository: Repository, tag: str, previous_tag_name: str | None = None):
 		"""Generate release notes for a given tag.

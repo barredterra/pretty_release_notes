@@ -32,6 +32,7 @@ dependencies = [
     "requests>=2.33,<3",
     "python-dotenv~=1.2",
     "tenacity>=8.2.2,<10",
+    "tomlkit~=0.15.0",
     "any-llm-sdk[openai,anthropic]~=1.40",
 ]
 
@@ -67,7 +68,7 @@ packages = [
 ]
 
 [tool.setuptools.package-data]
-pretty_release_notes = ["py.typed", "prompt.txt"]
+pretty_release_notes = ["py.typed", "prompts/*.txt"]
 
 [tool.ruff]
 line-length = 120

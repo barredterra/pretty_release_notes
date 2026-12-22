@@ -239,9 +239,7 @@ class TestReleaseNotesConfig:
 		assert config.openai.api_key == "llm_key"
 		assert config.database.type == "sqlite"
 		assert config.filters.exclude_change_types == set()
-		# Check that prompt_path is set to the package's prompt.txt
-		assert config.prompt_path.name == "prompt.txt"
-		assert config.prompt_path.exists()
+		assert "DocType" not in config.get_prompt()
 		assert config.force_use_commits is False
 		assert config.llm.reasoning_effort is None
 
@@ -270,6 +268,28 @@ class TestReleaseNotesConfig:
 
 		assert config.llm.api_key == "legacy_key"
 		assert config.openai.api_key == "legacy_key"
+
+
+class TestPrompt:
+	def _config(self, **kwargs) -> ReleaseNotesConfig:
+		return ReleaseNotesConfig(github=GitHubConfig(token="gh_token"), llm=LLMConfig(api_key="llm_key"), **kwargs)
+
+	def test_frappe_preset(self):
+		assert "DocType" in self._config(prompt_preset="frappe").get_prompt()
+
+	def test_text_wins_over_path_and_path_wins_over_preset(self, tmp_path):
+		prompt_path = tmp_path / "custom.txt"
+		prompt_path.write_text("prompt from file")
+
+		config = self._config(prompt_path=prompt_path, prompt_preset="frappe")
+		assert config.get_prompt() == "prompt from file"
+
+		config = self._config(prompt="prompt as text", prompt_path=prompt_path, prompt_preset="frappe")
+		assert config.get_prompt() == "prompt as text"
+
+	def test_unknown_preset_lists_valid_names(self):
+		with pytest.raises(ValueError, match="Unknown prompt preset 'django'. Valid presets: default, frappe"):
+			self._config(prompt_preset="django")
 
 
 class TestDictConfigLoader:
@@ -325,6 +345,13 @@ class TestDictConfigLoader:
 		assert config.filters.exclude_authors == {"bot"}
 		assert config.prompt_path == Path("custom.txt")
 		assert config.force_use_commits is True
+
+	def test_load_prompt(self):
+		config_dict = {"github_token": "gh_token", "llm_api_key": "llm_key", "prompt_preset": "frappe"}
+		assert "DocType" in DictConfigLoader(config_dict).load().get_prompt()
+
+		config_dict["prompt"] = "prompt as text"
+		assert DictConfigLoader(config_dict).load().get_prompt() == "prompt as text"
 
 	def test_missing_required_raises_error(self):
 		config_dict = {"llm_api_key": "llm_key"}
@@ -422,6 +449,21 @@ exclude_authors = ["bot"]
 		assert config.filters.exclude_authors == {"bot"}
 		assert config.prompt_path == Path("custom.txt")
 		assert config.force_use_commits is True
+
+	def test_load_prompt_preset(self, tmp_path):
+		config_file = self._write_config(
+			tmp_path,
+			"""prompt_preset = "frappe"
+
+[github]
+token = "gh_token"
+
+[llm]
+api_key = "llm_key"
+""",
+		)
+
+		assert "DocType" in TomlConfigLoader(config_file).load().get_prompt()
 
 	def test_load_area_grouping(self, tmp_path):
 		config_file = self._write_config(

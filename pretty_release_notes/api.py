@@ -8,23 +8,35 @@ from .core.config import (
 	GitHubConfig,
 	GroupingConfig,
 	LLMConfig,
+	PromptPreset,
 	ReleaseNotesConfig,
 )
 from .core.interfaces import NullProgressReporter, ProgressReporter
+from .database import SummaryCache
 from .generator import ReleaseNotesGenerator
 from .openai_client import DEFAULT_MODEL, ReasoningEffort
 
 
 class ReleaseNotesClient:
-	"""High-level client for generating release notes."""
+	"""High-level client for generating release notes.
+
+	Args:
+		config: Configuration
+		progress_reporter: Receives progress events
+		cache: Stores the summaries. Default: the CSV or SQLite file from the configuration
+
+	The progress reporter and the cache are always called in the thread that calls the client.
+	"""
 
 	def __init__(
 		self,
 		config: ReleaseNotesConfig,
 		progress_reporter: ProgressReporter | None = None,
+		cache: SummaryCache | None = None,
 	):
 		self.config = config
 		self.progress_reporter = progress_reporter or NullProgressReporter()
+		self.cache = cache
 
 	def generate_release_notes(
 		self,
@@ -43,8 +55,11 @@ class ReleaseNotesClient:
 
 		Returns:
 			Formatted release notes as markdown
+
+		Raises:
+			IncompleteReleaseNotesError: If the summary of any change failed
 		"""
-		generator = ReleaseNotesGenerator(self.config, self.progress_reporter)
+		generator = ReleaseNotesGenerator(self.config, self.progress_reporter, self.cache)
 		generator.initialize_repository(owner, repo)
 		return generator.generate(tag, previous_tag_name)
 
@@ -54,7 +69,7 @@ class ReleaseNotesClient:
 		repo: str,
 		tag: str,
 		notes: str,
-	) -> None:
+	) -> bool:
 		"""Update release notes on GitHub.
 
 		Args:
@@ -62,10 +77,13 @@ class ReleaseNotesClient:
 			repo: Repository name
 			tag: Git tag for the release
 			notes: New release notes content
+
+		Returns:
+			False if GitHub rejected the update with 403, True otherwise
 		"""
 		generator = ReleaseNotesGenerator(self.config, self.progress_reporter)
 		generator.initialize_repository(owner, repo)
-		generator.update_on_github(notes, tag)
+		return generator.update_on_github(notes, tag)
 
 
 class ReleaseNotesBuilder:
@@ -81,11 +99,14 @@ class ReleaseNotesBuilder:
 		self._db_name = "stored_lines"
 		self._db_read_enabled = True
 		self._db_write_enabled = True
+		self._cache: SummaryCache | None = None
 		self._exclude_types = set()
 		self._exclude_labels = set()
 		self._exclude_authors = set()
 		self._grouping = GroupingConfig()
-		self._prompt_path = Path("prompt.txt")
+		self._prompt: str | None = None
+		self._prompt_path: Path | None = None
+		self._prompt_preset: PromptPreset = "default"
 		self._force_use_commits = False
 		self._progress_reporter = None
 
@@ -137,6 +158,14 @@ class ReleaseNotesBuilder:
 		self._db_write_enabled = not no_write
 		return self
 
+	def with_cache(self, cache: SummaryCache) -> "ReleaseNotesBuilder":
+		"""Store summaries in your own cache instead of a CSV or SQLite file.
+
+		`no_read` and `no_write` of with_database() also apply to this cache.
+		"""
+		self._cache = cache
+		return self
+
 	def with_filters(
 		self,
 		exclude_types: set[str] | None = None,
@@ -183,9 +212,19 @@ class ReleaseNotesBuilder:
 			self._grouping.repo_area_headings = repo_area_headings
 		return self
 
+	def with_prompt(self, text: str) -> "ReleaseNotesBuilder":
+		"""Set a custom prompt as text. Wins over a prompt file and a preset."""
+		self._prompt = text
+		return self
+
 	def with_prompt_file(self, path: Path) -> "ReleaseNotesBuilder":
-		"""Set custom prompt file path."""
+		"""Set custom prompt file path. Wins over a preset."""
 		self._prompt_path = path
+		return self
+
+	def with_prompt_preset(self, name: PromptPreset) -> "ReleaseNotesBuilder":
+		"""Use one of the built-in prompts: "default" or "frappe"."""
+		self._prompt_preset = name
 		return self
 
 	def with_force_commits(self, force: bool = True) -> "ReleaseNotesBuilder":
@@ -229,8 +268,10 @@ class ReleaseNotesBuilder:
 				exclude_authors=self._exclude_authors,
 			),
 			grouping=self._grouping,
+			prompt=self._prompt,
 			prompt_path=self._prompt_path,
+			prompt_preset=self._prompt_preset,
 			force_use_commits=self._force_use_commits,
 		)
 
-		return ReleaseNotesClient(config, self._progress_reporter)
+		return ReleaseNotesClient(config, self._progress_reporter, self._cache)
